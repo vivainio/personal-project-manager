@@ -220,7 +220,8 @@ refresh when they finish.
 | `ppm.now()`, `ppm.parse_time(iso8601)` | seconds since 1970 |
 | `ppm.show(view)`, `ppm.select(view, id)`, `ppm.filter()` | move around |
 | `ppm.pick{title=, lines=, item=function(line), enter=}` | fuzzy-pick a line; its item gets the actions of its `kind`, and `enter` runs the entry with those keys |
-| `ppm.copy(text)`, `ppm.message(text)`, `ppm.pager(title, text, {diff=})` | clipboard, status line, full screen |
+| `ppm.copy(text)` | copy to the clipboard and briefly show the copied text |
+| `ppm.flash(text)`, `ppm.message(text)`, `ppm.pager(title, text, {diff=})` | temporary footer flash, status line, full screen |
 | `ppm.command(name)`, `ppm.cd(path)`, `ppm.quit()` | built-in commands, cd on exit, leave |
 | `ppm.setup{repos_root=, orgs=, projects=}`, `ppm.settings` | settings |
 

@@ -15,7 +15,7 @@ local function herdr_spaces()
   return ppm.json(ppm.capture({ herdr_program(), "ls" })).spaces
 end
 
-local function herdr_machine()
+local function herdr_machine(spaces)
   local configured = ppm.getenv("PPM_HERDR_MACHINE")
   if configured and configured ~= "" then
     return configured
@@ -25,7 +25,7 @@ local function herdr_machine()
     return
   end
   local machine
-  for _, space in ipairs(herdr_spaces()) do
+  for _, space in ipairs(spaces or herdr_spaces()) do
     if space.machine and space.machine ~= "" then
       local address = space.machine .. "/" .. terminal
       for _, tab in ipairs(space.tabs) do
@@ -59,13 +59,23 @@ local function run(action, ...)
   return ppm.run(argv)
 end
 
--- The id of the Herdr space whose folder is `dir`, if there is one.
-local function space_for(dir)
-  for _, space in ipairs(herdr_spaces()) do
-    if space.folder == dir then
-      return space.id
+-- A workspace switch can match its name even when its saved folder differs.
+local function space_for(dir, name)
+  local spaces = herdr_spaces()
+  local machine = herdr_machine(spaces)
+  local best, best_score
+  for _, space in ipairs(spaces) do
+    if not machine or space.machine == machine then
+      local score = if space.folder == dir then 1 else 0
+      if name and space.name == name then
+        score += 2
+      end
+      if score > 0 and (not best_score or score > best_score or (score == best_score and space.active)) then
+        best, best_score = space.id, score
+      end
     end
   end
+  return best
 end
 
 return { run = run, space_for = space_for }

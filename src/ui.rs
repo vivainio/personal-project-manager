@@ -36,6 +36,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         app.areas.menu = draw_menu(frame, body, menu);
     }
 
+    if let Some(text) = app.flash() {
+        frame.render_widget(Line::from(text).yellow().bold(), footer);
+        return;
+    }
+
     // Buttons first, then the message or key hints in whatever room is left.
     let bindings = app.bindings();
     let mut rest = footer;

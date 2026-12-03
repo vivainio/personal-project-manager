@@ -19,7 +19,7 @@ ppm.action({
   key = "w",
   label = "workspace: switch to its space, or new one with claude",
   run = function(ctx)
-    local id = herdr.space_for(ctx.dir)
+    local id = herdr.space_for(ctx.dir, ctx.name)
     if id then
       return herdr.run("space.select", "--id", id)
     end

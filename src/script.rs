@@ -203,6 +203,7 @@ pub enum Event {
     Show(String),
     Select(String, String),
     Message(String),
+    Flash(String),
     Copy(String),
     Page(Page),
     Pick(Pick),
@@ -1117,6 +1118,10 @@ impl Script {
         });
         function!("copy", |_lua, shared, text: String| {
             push(shared, Event::Copy(text));
+            Ok(())
+        });
+        function!("flash", |_lua, shared, text: String| {
+            push(shared, Event::Flash(text));
             Ok(())
         });
         function!("message", |_lua, shared, parts: Variadic<String>| {

@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use mlua::{Function, IntoLuaMulti, MultiValue, Table, Value};
 use ratatui::crossterm::event::KeyEvent;
@@ -308,6 +309,7 @@ pub struct App {
     pub fuzzy: Fuzzy,
     pub pager: Option<Pager>,
     pub message: Option<String>,
+    flash: Option<(String, Instant)>,
     home: Option<PathBuf>,
     /// Set when the user asks to leave the shell in a directory.
     pub chosen: Option<PathBuf>,
@@ -352,6 +354,7 @@ impl App {
             fuzzy: Fuzzy::new(),
             pager: None,
             message: None,
+            flash: None,
             home: std::env::home_dir(),
             chosen: None,
             quit: false,
@@ -478,12 +481,13 @@ impl App {
             Event::Message(text) => {
                 self.message = Some(printable(&text.replace('\n', " ")));
             }
+            Event::Flash(text) => self.show_flash(&text),
             Event::Copy(text) => {
-                self.message = Some(if copy_to_clipboard(&text) {
-                    format!("copied {}", printable(&text))
+                if copy_to_clipboard(&text) {
+                    self.show_flash(&format!("copied {text}"));
                 } else {
-                    "no clipboard tool found".into()
-                });
+                    self.message = Some("no clipboard tool found".into());
+                }
             }
             Event::Page(Page { title, text, diff }) => {
                 self.pager = Some(Pager {
@@ -1214,11 +1218,28 @@ impl App {
 
     // ---- the outside ------------------------------------------------------------
 
-    /// Collect finished background programs. Returns whether to redraw.
+    fn show_flash(&mut self, text: &str) {
+        let text = printable(&text.replace(['\r', '\n'], " "));
+        self.flash = Some((text, Instant::now() + Duration::from_secs(2)));
+    }
+
+    pub fn flash(&self) -> Option<&str> {
+        self.flash.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    /// Collect finished background programs and expire transient feedback.
     pub fn poll(&mut self) -> bool {
         let any = self.script.poll();
         if any {
             self.settle();
+        }
+        if self
+            .flash
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.flash = None;
+            return true;
         }
         any
     }
