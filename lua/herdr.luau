@@ -65,8 +65,7 @@ local function run(action, ...)
 end
 
 -- A workspace switch can match its name even when its saved folder differs.
-local function find_space(spaces, dir, name)
-  local machine = herdr_machine(spaces)
+local function find_space(spaces, machine, dir, name)
   local best, best_score
   for _, space in ipairs(spaces) do
     if not machine or space.machine == machine then
@@ -75,28 +74,94 @@ local function find_space(spaces, dir, name)
         score += 2
       end
       if score > 0 and (not best_score or score > best_score or (score == best_score and space.active)) then
-        best, best_score = space.id, score
+        best, best_score = space, score
       end
     end
   end
   return best
 end
 
-local function space_for(dir, name)
-  return find_space(herdr_spaces(), dir, name)
+local function workspace_for(dir: string, name: string?)
+  local spaces = herdr_spaces()
+  return find_space(spaces, herdr_machine(spaces), dir, name)
 end
 
-local function list_in_background(done)
+local function space_for(dir: string, name: string?): string?
+  local space = workspace_for(dir, name)
+  return space and space.id
+end
+
+local function open_lazygit(ctx: { dir: string }): boolean
+  local ok, space = pcall(workspace_for, ctx.dir)
+  if not ok or not space then
+    return ppm.run({ "lazygit" })
+  end
+  for _, tab in ipairs(space.tabs) do
+    if tab.name and tab.name:lower() == "lazygit" then
+      return run("tab.select", "--id", tab.id)
+    end
+    for _, pane in ipairs(tab.terminals) do
+      if pane.app == "lazygit" then
+        return run("tab.select", "--id", tab.id)
+      end
+    end
+  end
+  return run("tab.new", "--space", space.id, "--name", "lazygit", "--folder", ctx.dir, "--argv", '["lazygit"]')
+end
+
+local function list_in_background(done, urgent)
   local program = herdr_app or "herdr-app"
   ppm.spawn({ program, "ls" }, function(ok, out, err)
     if not ok and not herdr_app and not ppm.windows and err:find("cannot run herdr-app:", 1, true) == 1 then
       herdr_app = "herdr-app.exe"
-      ppm.spawn({ herdr_app, "ls" }, done, { urgent = true })
+      ppm.spawn({ herdr_app, "ls" }, done, { urgent = urgent })
       return
     end
     herdr_app = program
     done(ok, out, err)
-  end, { urgent = true })
+  end, { urgent = urgent })
+end
+
+local cached_spaces = {}
+local cached_machine
+local listeners: { (string?) -> () }? = nil
+
+local function cached_space_for(dir: string, name: string): string?
+  local space = find_space(cached_spaces, cached_machine, dir, name)
+  return space and space.id
+end
+
+local function refresh_workspaces(done: ((string?) -> ())?)
+  if listeners then
+    if done then
+      table.insert(listeners, done)
+    end
+    return
+  end
+  local callbacks = if done then { done } else {}
+  listeners = callbacks
+  list_in_background(function(ok, out, err)
+    listeners = nil
+    local problem
+    if not ok then
+      problem = "Herdr workspace lookup failed: " .. (if err ~= "" then err else out)
+    else
+      local parsed, listing = pcall(ppm.json, out)
+      if not parsed or type(listing) ~= "table" or type(listing.spaces) ~= "table" then
+        problem = "Herdr returned an invalid workspace listing"
+      else
+        cached_spaces = listing.spaces
+        cached_machine = herdr_machine(cached_spaces)
+        local dirs = ppm.views.dirs
+        if dirs then
+          dirs:refresh()
+        end
+      end
+    end
+    for _, callback in callbacks do
+      callback(problem)
+    end
+  end, done ~= nil)
 end
 
 local switching = false
@@ -106,34 +171,51 @@ local function switch_workspace(ctx: { dir: string, name: string })
     return
   end
   switching = true
-  list_in_background(function(ok, out, err)
-    if not ok then
-      switching = false
-      ppm.flash("Herdr workspace lookup failed: " .. (if err ~= "" then err else out))
-      return
-    end
-    local parsed, listing = pcall(ppm.json, out)
-    if not parsed or type(listing) ~= "table" or type(listing.spaces) ~= "table" then
-      switching = false
-      ppm.flash("Herdr returned an invalid workspace listing")
-      return
-    end
 
-    local spaces = listing.spaces
-    local id = find_space(spaces, ctx.dir, ctx.name)
-    local argv = if id then command("space.select", spaces, "--id", id)
-      else command("space.new", spaces, "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
+  local select_space
+  local function lookup(problem: string?)
+    if problem then
+      switching = false
+      ppm.flash(problem)
+      return
+    end
+    select_space(cached_space_for(ctx.dir, ctx.name), false)
+  end
+
+  function select_space(id: string?, from_cache: boolean)
+    local argv = if id then command("space.select", cached_spaces, "--id", id)
+      else command("space.new", cached_spaces, "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
     if not argv then
       switching = false
       return
     end
     ppm.spawn(argv, function(selected, response, stderr)
+      if not selected and from_cache then
+        refresh_workspaces(lookup)
+        return
+      end
       switching = false
       if not selected then
         ppm.flash("Herdr workspace switch failed: " .. (if stderr ~= "" then stderr else response))
+      elseif not id then
+        refresh_workspaces()
       end
     end, { urgent = true })
-  end)
+  end
+
+  local id = cached_space_for(ctx.dir, ctx.name)
+  if id then
+    select_space(id, true)
+  else
+    refresh_workspaces(lookup)
+  end
 end
 
-return { run = run, space_for = space_for, switch_workspace = switch_workspace }
+return {
+  run = run,
+  space_for = space_for,
+  switch_workspace = switch_workspace,
+  refresh_workspaces = refresh_workspaces,
+  cached_space_for = cached_space_for,
+  open_lazygit = open_lazygit,
+}

@@ -1622,7 +1622,7 @@ mod tests {
             .position(|id| Path::new(id) == plain);
         app.views[0].list.state.select(position);
         app.input("space");
-        app.input("f");
+        app.input("s");
         assert!(app.pending.is_none());
         wait(&mut app);
         let picker = app.picker.as_ref().unwrap();

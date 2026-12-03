@@ -1407,7 +1407,7 @@ mod tests {
         let script = script();
         assert_eq!(script.views(), ["dirs", "repos", "prs", "jobs"]);
         // `git pull` is hidden outside a repository.
-        assert_eq!(keys(&script, "dir", &item(&script, &[])), "wcf");
+        assert_eq!(keys(&script, "dir", &item(&script, &[])), "wgcfs");
         assert_eq!(keys(&script, "branch", &item(&script, &[])), "scl");
         assert_eq!(keys(&script, "repo", &item(&script, &[])), "cswp");
         script.exec(TEMPLATE, "init.luau").unwrap();

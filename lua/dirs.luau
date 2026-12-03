@@ -1,6 +1,7 @@
 -- The `dirs` view: zoxide directories, pins and clones, with their git state.
 
 local lib = ppm.lib
+local herdr = require("@ppm/herdr")
 local view
 
 local added = {} -- directories asked for that nothing else knows about
@@ -107,6 +108,9 @@ local function row(item)
       table.insert(cell, span)
     end
   end
+  if herdr.cached_space_for(item.dir, item.name) then
+    table.insert(cell, { text = "  workspace", fg = "cyan" })
+  end
   return { cell }
 end
 
@@ -198,6 +202,7 @@ local function reload(_, ctx)
   end
   view:set(items())
   load_statuses()
+  herdr.refresh_workspaces()
 end
 
 view = ppm.view("dirs", {
@@ -205,6 +210,7 @@ view = ppm.view("dirs", {
   load = function(self)
     self:set(items())
     load_statuses()
+    herdr.refresh_workspaces()
   end,
   reload = reload,
   after = reload,

@@ -24,6 +24,13 @@ ppm.action({
 
 ppm.action({
   on = "dir",
+  key = "g",
+  label = "open LazyGit",
+  run = herdr.open_lazygit,
+})
+
+ppm.action({
+  on = "dir",
   key = "c",
   label = "claude",
   actions = {
@@ -77,6 +84,16 @@ ppm.action({
 ppm.action({
   on = "dir",
   key = "f",
+  label = "open file manager",
+  run = function(ctx: { dir: string })
+    local manager = ppm.getenv("PPM_FILE_MANAGER")
+    return ppm.run({ if manager and manager ~= "" then manager else "yazi", ctx.dir })
+  end,
+})
+
+ppm.action({
+  on = "dir",
+  key = "s",
   label = "find a file…",
   inline = true,
   run = function(ctx)
