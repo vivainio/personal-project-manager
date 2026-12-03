@@ -24,6 +24,7 @@ use mlua::{Function, Lua, LuaSerdeExt, LuaString, MultiValue, Table, Value, Vari
 use crate::db::Db;
 use crate::jobs::{self, Job, Jobs};
 use crate::keys;
+use crate::view::slashed;
 use crate::zoxide::{self, Dir};
 
 /// The built-in scripts, in load order.
@@ -304,6 +305,58 @@ fn item_command(context: Option<&Table>, program: &str) -> Command {
     command
 }
 
+/// A command string run by the system's shell.
+fn shell(context: Option<&Table>, script: &str) -> Command {
+    #[cfg(unix)]
+    {
+        let mut command = item_command(context, "sh");
+        command.args(["-c", script]);
+        command
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let mut command = item_command(context, "cmd");
+        // cmd doesn't understand the quoting Rust would add.
+        command.raw_arg(format!("/D /S /C \"{script}\""));
+        command
+    }
+}
+
+/// Files below `dir`, shallowest first, as paths relative to it. Hidden entries
+/// and `node_modules` are skipped.
+fn walk(dir: &Path, limit: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
+    while let Some(current) = queue.pop_front() {
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for entry in entries {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name == "node_modules" {
+                continue;
+            }
+            // `file_type` doesn't follow symlinks, which avoids cycles.
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => queue.push_back(entry.path()),
+                Ok(_) => {
+                    let path = entry.path();
+                    found.push(slashed(path.strip_prefix(dir).unwrap_or(&path)));
+                    if found.len() >= limit {
+                        return found;
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    found
+}
+
 fn parse_action(spec: &Table) -> mlua::Result<Action> {
     check_fields(
         spec,
@@ -502,7 +555,7 @@ fn parse_utc(text: &str) -> Option<u64> {
 /// Git work trees at most `depth` levels below `dir`.
 fn find_repos(dir: &Path, depth: usize, found: &mut Vec<String>) {
     if dir.join(".git").exists() {
-        found.extend(dir.to_str().map(String::from));
+        found.push(slashed(dir));
         return;
     }
     if depth == 0 {
@@ -610,7 +663,8 @@ impl Script {
         settings.set("orgs", lua.create_table()?)?;
         settings.set("projects", lua.create_table()?)?;
         api.set("settings", &settings)?;
-        api.set("home", env::var("HOME").ok())?;
+        api.set("home", env::home_dir().map(|home| slashed(&home)))?;
+        api.set("windows", cfg!(windows))?;
 
         macro_rules! function {
             ($name:literal, |$lua:ident, $shared:ident, $args:tt : $ty:ty| $body:block) => {{
@@ -827,9 +881,7 @@ impl Script {
         function!("sh", |_lua, shared, script: String| {
             let context = on_terminal(shared)?;
             flush();
-            let status = item_command(context.as_ref(), "sh")
-                .args(["-c", &script])
-                .status();
+            let status = shell(context.as_ref(), &script).status();
             Ok(status.map_err(|e| error(e.to_string()))?.success())
         });
         function!("prompt", |_lua, shared, label: String| {
@@ -913,7 +965,7 @@ impl Script {
                 let list = lua.create_table()?;
                 for dir in &dirs {
                     let entry = lua.create_table()?;
-                    entry.set("path", dir.path.to_string_lossy().into_owned())?;
+                    entry.set("path", slashed(&dir.path))?;
                     entry.set("score", dir.score(now))?;
                     list.push(entry)?;
                 }
@@ -925,10 +977,7 @@ impl Script {
             "pins",
             lua.create_function(move |_, ()| {
                 let pins = store.pins().map_err(db_error)?;
-                Ok(pins
-                    .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>())
+                Ok(pins.iter().map(|p| slashed(p)).collect::<Vec<_>>())
             })?,
         )?;
         let store = host.store.clone();
@@ -967,10 +1016,16 @@ impl Script {
             }
         );
         function!("expand", |_lua, _shared, path: String| {
-            Ok(expand_home(&path).to_string_lossy().into_owned())
+            Ok(slashed(&expand_home(&path)))
         });
         function!("is_dir", |_lua, _shared, path: String| {
             Ok(Path::new(&path).is_dir())
+        });
+        function!("walk", |_lua, _shared, args: (String, Option<usize>)| {
+            Ok(walk(&expand_home(&args.0), args.1.unwrap_or(50_000)))
+        });
+        function!("getenv", |_lua, _shared, name: String| {
+            Ok(env::var(name).ok())
         });
         function!("exists", |_lua, _shared, path: String| {
             Ok(Path::new(&path).exists())
@@ -1042,6 +1097,16 @@ impl Script {
             Ok(())
         });
 
+        // `print` must never reach stdout, which carries the chosen directory.
+        let print = lua.create_function(|_, values: MultiValue| {
+            let mut parts = Vec::new();
+            for value in values {
+                parts.push(value.to_string()?);
+            }
+            eprintln!("{}", parts.join("\t"));
+            Ok(())
+        })?;
+        lua.globals().set("print", print)?;
         lua.globals().set("ppm", api)
     }
 
@@ -1165,14 +1230,11 @@ impl Script {
         // `Ok(false)` is a failure that has already explained itself.
         let result: Result<bool, String> =
             self.within(Some(context.clone()), || match &action.run {
-                Run::Shell(script) => {
-                    let mut command = item_command(Some(context), "sh");
-                    match command.args(["-c", script]).status() {
-                        Ok(status) if status.success() => Ok(true),
-                        Ok(status) => Err(status.to_string()),
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
+                Run::Shell(script) => match shell(Some(context), script).status() {
+                    Ok(status) if status.success() => Ok(true),
+                    Ok(status) => Err(status.to_string()),
+                    Err(e) => Err(e.to_string()),
+                },
                 // The menu descends into groups instead of running them.
                 Run::Group(_) => Ok(true),
                 Run::Lua(function) => function
@@ -1231,7 +1293,7 @@ pub fn config_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
     };
-    let base = var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?;
+    let base = var("XDG_CONFIG_HOME").or_else(|| Some(env::home_dir()?.join(".config")))?;
     Some(base.join("ppm"))
 }
 
@@ -1432,6 +1494,7 @@ mod tests {
         assert_eq!(effective.iter().filter(|b| b.key == "f2").count(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn values_are_passed_as_data_not_code() {
         let script = script();
@@ -1456,6 +1519,7 @@ mod tests {
         assert!(matches!(&events[0], Event::Message(m) if *m == expected));
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_calls_back_and_replaces_queued_work() {
         let script = script();
@@ -1531,6 +1595,32 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("c.luau"), "{error}");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn walks_a_tree_without_hidden_files() {
+        let dir = env::temp_dir().join(format!("ppm-walk-{}", std::process::id()));
+        for file in ["b", "a/deep/c", ".git/x", "node_modules/y", ".env"] {
+            let path = dir.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        assert_eq!(walk(&dir, 10), ["b", "a/deep/c"]);
+        assert_eq!(walk(&dir, 1), ["b"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A shell string sees the item through the environment.
+    #[test]
+    fn shell_strings_run_in_the_platform_shell() {
+        let script = script();
+        let command = if cfg!(windows) {
+            r#"if "%PPM_BRANCH%"=="my branch" (exit 0) else (exit 1)"#
+        } else {
+            r#"test "$PPM_BRANCH" = "my branch""#
+        };
+        let status = shell(Some(&item(&script, &[("branch", "my branch")])), command).status();
+        assert!(status.unwrap().success());
     }
 
     #[test]

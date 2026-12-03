@@ -23,7 +23,7 @@ pub fn default_path() -> Option<PathBuf> {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
     };
-    let base = var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?;
+    let base = var("XDG_DATA_HOME").or_else(|| Some(std::env::home_dir()?.join(".local/share")))?;
     Some(base.join("ppm/ppm.db"))
 }
 

@@ -135,7 +135,6 @@ fn main() -> Result<()> {
     }
     // Ctrl-C during an action must stop the action, not ppm. A handler (rather
     // than ignoring the signal) is reset to the default in child processes.
-    #[cfg(unix)]
     signal_hook::flag::register(
         signal_hook::consts::SIGINT,
         Arc::new(AtomicBool::new(false)),
@@ -149,6 +148,8 @@ fn main() -> Result<()> {
 
     if let Some(path) = app.chosen.take() {
         app.visit(&path);
+        // Back to the platform's separators for the shell.
+        let path: PathBuf = path.components().collect();
         writeln!(out, "{}", path.display())?;
     }
     Ok(())
@@ -167,9 +168,26 @@ fn claim_stdout() -> Result<std::fs::File> {
     Ok(real.into())
 }
 
-#[cfg(not(unix))]
-fn claim_stdout() -> Result<std::io::Stdout> {
-    Ok(std::io::stdout())
+#[cfg(windows)]
+fn claim_stdout() -> Result<std::fs::File> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsHandle;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+
+    // The duplicate isn't inheritable, so child processes can't reach it.
+    let real = std::io::stdout().as_handle().try_clone_to_owned()?;
+    // SAFETY: the standard error handle stays open for the life of the process.
+    if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(real.into())
 }
 
 fn setup() -> Result<Tui> {

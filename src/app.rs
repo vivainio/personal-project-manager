@@ -1517,7 +1517,10 @@ mod tests {
         })
         .unwrap();
         // Don't pick up whatever happens to be cloned on this machine.
-        let setup = format!("ppm.setup({{ repos_root = '{}/none' }})", root.display());
+        let setup = format!(
+            "ppm.setup({{ repos_root = '{}/none' }})",
+            view::slashed(&root)
+        );
         script.exec(&setup, "test").unwrap();
         let mut app = App::new(script, db.clone());
         app.start(None, String::new());
@@ -1551,7 +1554,7 @@ mod tests {
         app.input("down");
         app.input("ctrl-t");
         assert_eq!(db.pins().unwrap(), std::slice::from_ref(&plain));
-        assert_eq!(selected(&app), plain.to_str().unwrap());
+        assert_eq!(Path::new(selected(&app)), plain);
         app.input("up");
         app.input("1");
         assert!(app.menu.as_ref().unwrap().title().ends_with("plain"));
@@ -1586,12 +1589,12 @@ mod tests {
         let edit = app.pending.take().unwrap();
         assert_eq!(edit.action.label, "edit");
         assert_eq!(field(&edit.context, "file").unwrap(), "deep/er/needle.rs");
-        assert_eq!(field(&edit.context, "cwd").unwrap(), repo.to_str().unwrap());
+        assert_eq!(Path::new(&field(&edit.context, "cwd").unwrap()), repo);
         app.input("esc");
         app.input("esc");
         assert!(app.picker.is_none());
 
-        // Outside git, `find` lists them; the menu entry does the same as the key.
+        // Outside git the tree is walked; the menu entry does the same as the key.
         let position = app.view().unwrap().list.rows.iter();
         let position = position
             .map(|r| r.id.as_str())

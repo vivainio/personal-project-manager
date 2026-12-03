@@ -14,12 +14,18 @@ uv tool install personal-project-manager   # or: pip install personal-project-ma
 cargo install --path .                     # from a checkout
 ```
 
-Either installs a `ppm` command, on Linux and macOS. It uses `git`, and `gh` for the `repos` and `prs` views.
+Either installs a `ppm` command, on Linux, macOS and Windows. It uses `git`, and `gh` for the `repos` and `prs` views.
 
 Shell function that cds to the chosen directory:
 
 ```sh
 p() { local d; d="$(ppm "$@")" && [ -n "$d" ] && cd -- "$d"; }
+```
+
+Or in PowerShell:
+
+```powershell
+function p { $d = ppm @args; if ($d) { Set-Location $d } }
 ```
 
 `ppm [--db PATH] [--view NAME] [--init-config] [--print-defaults] [FILTER...]`
@@ -122,6 +128,11 @@ ppm.view("notes", {
 ppm.bind("global", "f4", "view:notes")
 ```
 
+Command strings (`run = "..."`, `ppm.sh`) go to `sh`, or to `cmd` on Windows, where the variables
+are written `%PPM_DIR%`; check `ppm.windows` to tell them apart. Quote them in both: names can contain
+characters the shell would act on, and `cmd` is the easier one to trick, so prefer `ppm.run` with
+arguments. Paths in scripts use `/` on every system.
+
 Luau has no `io` library or `os.execute`; use the functions below. `require("./name")` loads a
 module relative to the file asking, so shared code can sit outside `plugins/`.
 
@@ -204,7 +215,8 @@ refresh when they finish.
 | `ppm.dirs()` | zoxide's and ppm's directories `{path, score}`, best first |
 | `ppm.pins()`, `ppm.toggle_pin(path)` | pins |
 | `ppm.get(key)`, `ppm.set(key, value)` | strings kept across runs; `nil` deletes |
-| `ppm.find_repos(root, depth?)`, `ppm.exists(path)`, `ppm.is_dir(path)`, `ppm.expand(path)` | files |
+| `ppm.find_repos(root, depth?)`, `ppm.walk(dir, limit?)`, `ppm.exists(path)`, `ppm.is_dir(path)`, `ppm.expand(path)` | files |
+| `ppm.windows`, `ppm.getenv(name)` | the system |
 | `ppm.now()`, `ppm.parse_time(iso8601)` | seconds since 1970 |
 | `ppm.show(view)`, `ppm.select(view, id)`, `ppm.filter()` | move around |
 | `ppm.pick{title=, lines=, item=function(line), enter=}` | fuzzy-pick a line; its item gets the actions of its `kind`, and `enter` runs the entry with those keys |

@@ -46,12 +46,24 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
+  test-windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: cargo test --locked
+
   # Wheels and binaries are also built for pull requests, so that a platform
   # that doesn't compile shows up before a release does.
   build-release:
     name: Build binary (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    needs: test
+    needs: [test, test-windows]
     if: github.event_name != 'push'
     strategy:
       matrix:
@@ -59,6 +71,9 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
             name: ppm-linux-x86_64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            name: ppm-windows-x86_64.exe
           - target: x86_64-apple-darwin
             os: macos-latest
             name: ppm-macos-x86_64
@@ -84,9 +99,12 @@ jobs:
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Collect the binary
+        shell: bash
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/ppm" "dist/${{ matrix.name }}"
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          cp "target/${{ matrix.target }}/release/ppm$exe" "dist/${{ matrix.name }}"
 
       - name: Upload binary
         uses: actions/upload-artifact@v7
@@ -97,13 +115,15 @@ jobs:
   build-wheels:
     name: Build wheel (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    needs: test
+    needs: [test, test-windows]
     if: github.event_name != 'push'
     strategy:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
           - target: x86_64-apple-darwin
             os: macos-latest
           - target: aarch64-apple-darwin

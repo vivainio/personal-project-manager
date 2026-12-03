@@ -20,9 +20,8 @@ local function claude_space(ctx)
 end
 
 local function clone(ctx)
-  local parent = ctx.dir:match("(.*)/")
-  return ppm.run({ "mkdir", "-p", parent })
-    and ppm.run({ "gh", "repo", "clone", ctx.repo, ctx.dir })
+  -- git creates the missing parent directories.
+  return ppm.run({ "gh", "repo", "clone", ctx.repo, ctx.dir })
 end
 
 -- Directories ----------------------------------------------------------------
@@ -104,15 +103,19 @@ ppm.action({
 
 -- Files, changed or found ------------------------------------------------------
 
--- `./` keeps a name starting with a dash from being read as an option.
-ppm.action({ on = "file", key = "e", label = "edit", run = '${VISUAL:-${EDITOR:-vi}} "./$PPM_FILE"' })
+-- The leading `./` keeps a name starting with a dash from being read as an option.
+local edit = '${VISUAL:-${EDITOR:-vi}} "./$PPM_FILE"'
+local open = 'if command -v open >/dev/null; then open "./$PPM_FILE"; else xdg-open "./$PPM_FILE"; fi'
+if ppm.windows then
+  edit = function()
+    local editor = ppm.getenv("VISUAL") or ppm.getenv("EDITOR") or "notepad"
+    return ppm.sh(editor .. ' ".\\%PPM_FILE%"')
+  end
+  open = 'start "" ".\\%PPM_FILE%"'
+end
 
-ppm.action({
-  on = "file",
-  key = "o",
-  label = "open with the default application",
-  run = 'if command -v open >/dev/null; then open "./$PPM_FILE"; else xdg-open "./$PPM_FILE"; fi',
-})
+ppm.action({ on = "file", key = "e", label = "edit", run = edit })
+ppm.action({ on = "file", key = "o", label = "open with the default application", run = open })
 
 ppm.action({
   on = "file",
@@ -227,8 +230,9 @@ ppm.action({
     if not ctx.cloned and not clone(ctx) then
       return false
     end
-    local script = 'cd "$1" && gh pr checkout "$2"'
-    if not ppm.run({ "sh", "-c", script, "sh", ctx.dir, tostring(ctx.number) }) then
+    -- Run in the clone, which may have just been made.
+    ctx.cwd = ctx.dir
+    if not ppm.run({ "gh", "pr", "checkout", tostring(ctx.number) }) then
       return false
     end
     ppm.cd(ctx.dir)

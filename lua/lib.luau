@@ -277,25 +277,7 @@ function lib.find_file(ctx)
     ppm.message("no directory here")
     return
   end
-  local argv
-  if lib.root(dir) then
-    argv = lib.git(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-  else
-    argv = { "find", ".", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-print0" }
-  end
-  ppm.message("listing files…")
-  ppm.spawn(argv, function(ok, out, err)
-    -- `find` fails on unreadable directories but still lists the rest.
-    if not ok and out == "" then
-      ppm.message(lib.oneline(err))
-      return
-    end
-    local lines = {}
-    for _, path in string.split(out, "\0") do
-      if path ~= "" then
-        table.insert(lines, (path:gsub("^%./", "")))
-      end
-    end
+  local function pick(lines)
     ppm.pick({
       title = lib.tilde(dir),
       lines = lines,
@@ -304,5 +286,23 @@ function lib.find_file(ctx)
         return { kind = "file", file = path, dir = dir, cwd = dir, root = dir, name = lib.basename(dir) }
       end,
     })
+  end
+  if not lib.root(dir) then
+    return pick(ppm.walk(dir))
+  end
+  ppm.message("listing files…")
+  local argv = lib.git(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+  ppm.spawn(argv, function(ok, out, err)
+    if not ok then
+      ppm.message(lib.oneline(err))
+      return
+    end
+    local lines = {}
+    for _, path in string.split(out, "\0") do
+      if path ~= "" then
+        table.insert(lines, path)
+      end
+    end
+    pick(lines)
   end, { key = "files", urgent = true, cwd = dir })
 end

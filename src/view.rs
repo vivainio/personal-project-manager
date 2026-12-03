@@ -55,6 +55,16 @@ fn fail(message: impl Into<String>) -> mlua::Error {
     mlua::Error::RuntimeError(message.into())
 }
 
+/// A path as scripts see it: with forward slashes, which Windows accepts too.
+pub fn slashed(path: &std::path::Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
+    }
+}
+
 /// Control characters from file names and the like must not reach the terminal.
 pub fn printable(text: &str) -> String {
     text.replace('\t', "    ")

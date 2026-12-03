@@ -61,9 +61,9 @@ pub fn default_db_path() -> Option<PathBuf> {
         let dir = var("LOCALAPPDATA")?;
         (dir.clone(), dir)
     } else {
-        let xdg = var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?;
+        let xdg = var("XDG_DATA_HOME").or_else(|| Some(env::home_dir()?.join(".local/share")))?;
         let legacy = if cfg!(target_os = "macos") {
-            var("HOME")?.join("Library/Application Support")
+            env::home_dir()?.join("Library/Application Support")
         } else {
             xdg.clone()
         };

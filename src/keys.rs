@@ -43,8 +43,15 @@ pub fn name(event: KeyEvent) -> Option<String> {
         KeyCode::End => "end".into(),
         _ => return None,
     };
+    // Windows reports AltGr, which types @ and the like, as ctrl-alt.
+    let alt_gr = event
+        .modifiers
+        .contains(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        && matches!(event.code, KeyCode::Char(c) if !c.is_ascii_alphanumeric());
     // Shift is already part of the character or of the name.
-    Some(if event.modifiers.contains(KeyModifiers::CONTROL) {
+    Some(if alt_gr {
+        name
+    } else if event.modifiers.contains(KeyModifiers::CONTROL) {
         format!("ctrl-{}", name.to_lowercase())
     } else if event.modifiers.contains(KeyModifiers::ALT) {
         format!("alt-{name}")
@@ -95,5 +102,13 @@ mod tests {
         for key in ["", "ctrl-", "control-a", "f13", "Enter"] {
             assert!(!is_valid(key), "{key}");
         }
+    }
+
+    #[test]
+    fn alt_gr_characters_type_normally() {
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        let at = |c| name(KeyEvent::new(KeyCode::Char(c), altgr));
+        assert_eq!(at('@').unwrap(), "@");
+        assert_eq!(at('x').unwrap(), "ctrl-x");
     }
 }
