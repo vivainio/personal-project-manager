@@ -18,7 +18,6 @@ ppm.action({
   on = "dir",
   key = "w",
   label = "workspace: switch to its space, or new one with claude",
-  quit = true,
   run = function(ctx)
     local id = herdr.space_for(ctx.dir)
     if id then
@@ -33,11 +32,10 @@ ppm.action({
   key = "c",
   label = "claude",
   actions = {
-    { key = "c", label = "in a new space", quit = true, run = claude_space },
+    { key = "c", label = "in a new space", run = claude_space },
     {
       key = "t",
       label = "in a new tab of the current space",
-      quit = true,
       run = function(ctx)
         return herdr.run("tab.new", "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
       end,
@@ -127,7 +125,6 @@ ppm.action({
   on = "branch",
   key = "c",
   label = "switch, then claude in a new space",
-  quit = true,
   run = function(ctx)
     return switch(ctx) and claude_space(ctx)
   end,
@@ -168,7 +165,6 @@ ppm.action({
   key = "s",
   label = "clone, then claude in a new space",
   when = missing,
-  quit = true,
   run = function(ctx)
     return clone(ctx) and claude_space(ctx)
   end,

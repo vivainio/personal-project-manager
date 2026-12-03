@@ -60,7 +60,9 @@ end
 
 local function load_statuses()
   for _, item in view.items do
-    lib.status(item.dir, {}, refresh(item.dir))
+    if item.is_repo_root then
+      lib.status(item.dir, {}, refresh(item.dir))
+    end
   end
 end
 
@@ -99,8 +101,8 @@ local function row(item)
   end
   table.insert(cell, { text = item.path, dim = item.is_repo_root, match = true, shorten = true })
   local state = lib.states[item.dir]
-  item.root = state and state.root or nil
-  if state and state.status then
+  item.root = if item.is_repo_root then item.dir else lib.root(item.dir)
+  if item.is_repo_root and state and state.status then
     for _, span in lib.summary(state.status) do
       table.insert(cell, span)
     end
@@ -165,12 +167,15 @@ end
 
 local function detail(item)
   local dir = item.dir
+  if not item.is_repo_root then
+    local root = lib.root(dir)
+    local line = if root then "repository: " .. lib.tilde(root) else "not a git repository (enter to cd)"
+    return { { title = item.path, lines = { line } } }
+  end
   local state = lib.states[dir]
   if state == nil then
     lib.status(dir, { urgent = true }, refresh(dir))
     return { { title = item.path, lines = { "loading…" } } }
-  elseif state == false then
-    return { { title = item.path, lines = { "not a git repository (enter to cd)" } } }
   elseif state.error then
     return { { title = item.path, lines = { { text = lib.oneline(state.error), fg = "red" } } } }
   end
@@ -180,17 +185,14 @@ local function detail(item)
   return { head_section(state), branch_section(dir, state.root), change_section(state.root, state.status) }
 end
 
--- Read the selected repository again, and other directories sharing it.
+-- Read the selected repository root again.
 local function reload(_, ctx)
   if ctx and ctx.dir then
-    local state = lib.states[ctx.dir]
-    for dir, other in lib.states do
-      local same = state and other and other.root == state.root
-      if same or dir == ctx.dir then
-        lib.status(dir, { force = true, urgent = true }, refresh(dir))
-        if branches[dir] and other then
-          load_branches(dir, other.root, true)
-        end
+    local root = lib.root(ctx.dir)
+    if root then
+      lib.status(root, { force = true, urgent = true }, refresh(root))
+      if branches[root] then
+        load_branches(root, root, true)
       end
     end
   end

@@ -97,12 +97,16 @@ function lib.root(dir)
   return nil
 end
 
--- `states[dir]` is nil until known, false outside git, else {root, status}.
+-- Repository-root status is nil until loaded, then {root, status} or {error}.
 lib.states = {}
 local waiting = {}
 
--- Load a directory's git state in the background, then call `done`.
+-- Load a repository root's git state in the background, then call `done`.
 function lib.status(dir, options, done)
+  if not ppm.exists(dir .. "/.git") then
+    lib.states[dir] = nil
+    return
+  end
   if lib.states[dir] ~= nil and not options.force then
     return
   end
@@ -127,14 +131,10 @@ function lib.status(dir, options, done)
       callback()
     end
   end
-  local root = lib.root(dir)
-  if not root then
-    return finish(false)
-  end
-  local argv = lib.git(root, "status", "--porcelain=v2", "--branch", "--show-stash", "-z")
+  local argv = lib.git(dir, "status", "--porcelain=v2", "--branch", "--show-stash", "-z")
   ppm.spawn(argv, function(ok, out, err)
-    finish(if ok then { root = root, status = lib.parse_status(out) } else { error = err })
-  end, { key = "status:" .. dir, urgent = options.urgent, cwd = root })
+    finish(if ok then { root = dir, status = lib.parse_status(out) } else { error = err })
+  end, { key = "status:" .. dir, urgent = options.urgent, cwd = dir })
 end
 
 function lib.summary(status)
