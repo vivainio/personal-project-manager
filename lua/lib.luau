@@ -1,0 +1,308 @@
+-- Helpers shared by the built-in views and actions, available as `ppm.lib`.
+-- Your init.luau can use or replace any of them.
+
+local lib = {}
+ppm.lib = lib
+
+function lib.tilde(path)
+  local home = ppm.home
+  if home and path == home then
+    return "~"
+  end
+  if home and path:sub(1, #home + 1) == home .. "/" then
+    return "~" .. path:sub(#home + 1)
+  end
+  return path
+end
+
+function lib.basename(path)
+  return path:match("([^/]+)/*$") or path
+end
+
+-- Compact age such as `5m`, `3d`, `2y`, from a time in seconds since 1970.
+function lib.age(time)
+  if not time then
+    return ""
+  end
+  local secs = math.max(ppm.now() - time, 0)
+  if secs < 3600 then
+    return secs // 60 .. "m"
+  elseif secs < 86400 then
+    return secs // 3600 .. "h"
+  elseif secs < 2592000 then
+    return secs // 86400 .. "d"
+  elseif secs < 31536000 then
+    return secs // 2592000 .. "mo"
+  end
+  return secs // 31536000 .. "y"
+end
+
+-- Git --------------------------------------------------------------------------
+
+-- Browsing must never take the index lock away from a real git command.
+function lib.git(dir, ...)
+  return { "git", "--no-optional-locks", "-C", dir, ... }
+end
+
+-- Parse `status --porcelain=v2 --branch --show-stash -z`.
+function lib.parse_status(raw)
+  local status = { head = "", ahead = 0, behind = 0, stashes = 0, changes = {} }
+  local records = string.split(raw, "\0")
+  local i = 1
+  while i <= #records do
+    local kind, rest = records[i]:match("^(%S+) (.*)$")
+    i += 1
+    if kind == "#" then
+      local key, value = rest:match("^(%S+) (.*)$")
+      if key == "branch.head" then
+        status.head = value
+      elseif key == "branch.upstream" then
+        status.upstream = value
+      elseif key == "branch.ab" then
+        local ahead, behind = value:match("^%+(%d+) %-(%d+)$")
+        status.ahead, status.behind = tonumber(ahead) or 0, tonumber(behind) or 0
+      elseif key == "stash" then
+        status.stashes = tonumber(value) or 0
+      end
+    elseif kind == "?" then
+      table.insert(status.changes, { code = "??", path = rest })
+    elseif kind == "1" or kind == "2" or kind == "u" then
+      -- Skip the fields in front of the path, which may itself contain spaces.
+      local skip = if kind == "1" then 7 elseif kind == "2" then 8 else 9
+      local code = rest:match("^(%S+)")
+      local path = rest
+      for _ = 1, skip do
+        path = path:match("^%S+ (.*)$") or ""
+      end
+      local change = { code = (code:gsub("%.", " ")), path = path }
+      -- Renames carry the original path as an extra record.
+      if kind == "2" then
+        change.orig = records[i]
+        i += 1
+      end
+      table.insert(status.changes, change)
+    end
+  end
+  return status
+end
+
+-- The work tree containing `dir`. `.git` is a file in linked worktrees.
+function lib.root(dir)
+  while dir and dir ~= "" do
+    if ppm.exists(dir .. "/.git") then
+      return dir
+    end
+    dir = dir:match("^(.*)/")
+  end
+  return nil
+end
+
+-- `states[dir]` is nil until known, false outside git, else {root, status}.
+lib.states = {}
+local waiting = {}
+
+-- Load a directory's git state in the background, then call `done`.
+function lib.status(dir, options, done)
+  if lib.states[dir] ~= nil and not options.force then
+    return
+  end
+  local callbacks = waiting[dir]
+  if callbacks then
+    table.insert(callbacks, done)
+    -- Already queued: only worth asking again to jump the queue.
+    if not options.urgent then
+      return
+    end
+  else
+    callbacks = { done }
+    waiting[dir] = callbacks
+  end
+  local function finish(state)
+    if waiting[dir] ~= callbacks then
+      return
+    end
+    waiting[dir] = nil
+    lib.states[dir] = state
+    for _, callback in callbacks do
+      callback()
+    end
+  end
+  local root = lib.root(dir)
+  if not root then
+    return finish(false)
+  end
+  local argv = lib.git(root, "status", "--porcelain=v2", "--branch", "--show-stash", "-z")
+  ppm.spawn(argv, function(ok, out, err)
+    finish(if ok then { root = root, status = lib.parse_status(out) } else { error = err })
+  end, { key = "status:" .. dir, urgent = options.urgent, cwd = root })
+end
+
+function lib.summary(status)
+  local spans = { { text = " " .. status.head, dim = true } }
+  if #status.changes > 0 then
+    table.insert(spans, { text = " ●" .. #status.changes, fg = "yellow" })
+  end
+  if status.ahead > 0 then
+    table.insert(spans, { text = " ↑" .. status.ahead, fg = "green" })
+  end
+  if status.behind > 0 then
+    table.insert(spans, { text = " ↓" .. status.behind, fg = "red" })
+  end
+  return spans
+end
+
+-- Clones of GitHub repositories ---------------------------------------------------
+
+-- `owner/name`, lowercased, for a GitHub remote URL.
+function lib.slug_from_url(url)
+  url = url:gsub("%s+$", ""):gsub("/+$", ""):gsub("%.git$", "")
+  local rest = url:match("^%a[%w+.-]*://(.*)$") or url
+  rest = rest:match("^[^@/]*@(.*)$") or rest
+  local host, path = rest:match("^([^:/]+)[:/](.*)$")
+  -- Also matches SSH host aliases such as `github-work`.
+  if not host or not host:find("github") then
+    return nil
+  end
+  local owner, name = path:match("^([^/]+)/([^/]+)$")
+  return owner and (owner .. "/" .. name):lower()
+end
+
+-- Every git work tree below repos_root, and those of each `owner/name`.
+lib.clones = { paths = {}, by_slug = {} }
+local scanning = nil
+
+-- Find clones by their `origin` remote, so there is nothing to register.
+function lib.scan(done)
+  if scanning then
+    table.insert(scanning, done)
+    return
+  end
+  scanning = { done }
+  local paths = ppm.find_repos(ppm.settings.repos_root)
+  local found = {}
+  local left = #paths
+  local function finish()
+    local by_slug = {}
+    for _, path in paths do
+      local slug = found[path]
+      if slug then
+        by_slug[slug] = by_slug[slug] or {}
+        table.insert(by_slug[slug], path)
+      end
+    end
+    lib.clones = { paths = paths, by_slug = by_slug }
+    local callbacks = scanning
+    scanning = nil
+    for _, callback in callbacks do
+      callback()
+    end
+  end
+  if left == 0 then
+    return finish()
+  end
+  for _, path in paths do
+    ppm.spawn(lib.git(path, "config", "--get", "remote.origin.url"), function(ok, out)
+      found[path] = ok and lib.slug_from_url(out) or nil
+      left -= 1
+      if left == 0 then
+        finish()
+      end
+    end, { cwd = path })
+  end
+end
+
+function lib.project_of(name)
+  local names = {}
+  for project in ppm.settings.projects do
+    table.insert(names, project)
+  end
+  table.sort(names)
+  for _, project in names do
+    for _, prefix in ppm.settings.projects[project] do
+      if name:sub(1, #prefix) == prefix then
+        return project
+      end
+    end
+  end
+  return nil
+end
+
+-- Where a clone belongs: repos_root / project / name.
+function lib.expected_path(name)
+  local root = ppm.expand(ppm.settings.repos_root)
+  local project = lib.project_of(name)
+  return root .. (if project then "/" .. project else "") .. "/" .. name
+end
+
+-- The existing clone of `owner/name`, preferring the expected place.
+function lib.local_path(repo)
+  local paths = lib.clones.by_slug[repo:lower()]
+  if not paths then
+    return nil
+  end
+  local expected = lib.expected_path(lib.basename(repo))
+  return table.find(paths, expected) and expected or paths[1]
+end
+
+-- Fields every item about a GitHub repository needs, for actions.
+function lib.repo_fields(item, repo)
+  local name = lib.basename(repo)
+  local path = lib.local_path(repo)
+  item.repo = repo
+  item.name = name
+  item.project = lib.project_of(name)
+  item.cloned = path ~= nil
+  item.dir = path or lib.expected_path(name)
+  item.cwd = path or ppm.expand(ppm.settings.repos_root)
+  return item
+end
+
+-- Lines of `text`, for a section.
+function lib.lines(text)
+  return string.split((text:gsub("\r", "")), "\n")
+end
+
+-- One line of an error message.
+function lib.oneline(text)
+  return (text:gsub("%s+", " "))
+end
+
+-- Files ---------------------------------------------------------------------------
+
+-- Fuzzy-find a file below the selected directory. In a repository, ignored
+-- files are left out; elsewhere, hidden ones and node_modules are.
+function lib.find_file(ctx)
+  local dir = ctx and ctx.dir
+  if not dir or not ppm.is_dir(dir) then
+    ppm.message("no directory here")
+    return
+  end
+  local argv
+  if lib.root(dir) then
+    argv = lib.git(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+  else
+    argv = { "find", ".", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-print0" }
+  end
+  ppm.message("listing files…")
+  ppm.spawn(argv, function(ok, out, err)
+    -- `find` fails on unreadable directories but still lists the rest.
+    if not ok and out == "" then
+      ppm.message(lib.oneline(err))
+      return
+    end
+    local lines = {}
+    for _, path in string.split(out, "\0") do
+      if path ~= "" then
+        table.insert(lines, (path:gsub("^%./", "")))
+      end
+    end
+    ppm.pick({
+      title = lib.tilde(dir),
+      lines = lines,
+      enter = "e",
+      item = function(path)
+        return { kind = "file", file = path, dir = dir, cwd = dir, root = dir, name = lib.basename(dir) }
+      end,
+    })
+  end, { key = "files", urgent = true, cwd = dir })
+end

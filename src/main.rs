@@ -1,0 +1,234 @@
+mod app;
+mod db;
+mod fuzzy;
+mod jobs;
+mod keys;
+mod mouse;
+mod script;
+mod ui;
+mod view;
+mod zoxide;
+
+use std::io::{Stderr, Write as _, stderr};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+
+use crate::app::App;
+use crate::db::Db;
+use crate::script::{Host, Script};
+
+const USAGE: &str =
+    "usage: ppm [--db PATH] [--view NAME] [--init-config] [--print-defaults] [FILTER...]
+
+Browse zoxide directories and their git state (view `dirs`), your GitHub
+repositories (`repos`) and pull requests (`prs`); Ctrl-G switches. Ctrl-A opens
+the action menu. Views, actions and keys are scripted in
+~/.config/ppm/init.luau (--init-config writes a starter file) and
+plugins/*.luau beside it. The directory
+chosen with Ctrl-O (or `o`) is printed to stdout.
+
+Shell function to cd into it:
+  p() { local d; d=\"$(ppm \"$@\")\" && [ -n \"$d\" ] && cd -- \"$d\"; }";
+
+type Tui = Terminal<CrosstermBackend<Stderr>>;
+
+fn main() -> Result<()> {
+    let mut db: Option<PathBuf> = None;
+    let mut terms = Vec::new();
+    let mut view: Option<String> = None;
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("-h" | "--help") => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            Some("--version" | "-V") => {
+                println!("ppm {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            Some("--print-defaults") => {
+                for (name, code) in script::DEFAULTS {
+                    println!("-- ======== {name} ========\n{code}");
+                }
+                return Ok(());
+            }
+            Some("--init-config") => {
+                let path = script::config_dir()
+                    .context("cannot locate the config directory")?
+                    .join("init.luau");
+                script::init(&path)?;
+                println!("wrote {}", path.display());
+                return Ok(());
+            }
+            Some("--view") => {
+                let name = args.next().context("--view needs a name")?;
+                view = Some(name.to_string_lossy().into_owned());
+            }
+            Some("--db") => db = Some(args.next().context("--db needs a path")?.into()),
+            Some(s) if s.starts_with('-') => bail!("unknown option {s}\n\n{USAGE}"),
+            _ => terms.push(arg.to_string_lossy().into_owned()),
+        }
+    }
+    let explicit = db.is_some();
+    let db = db
+        .or_else(zoxide::default_db_path)
+        .context("cannot locate the zoxide database; pass --db PATH")?;
+    // Without zoxide there are still our own history and clones to browse.
+    let mut dirs = if explicit || db.exists() {
+        zoxide::load(&db)?
+    } else {
+        Vec::new()
+    };
+
+    // Browsing still works if our own database doesn't; say why it is forgetful.
+    let (store, store_problem) = match db::default_path().map(|path| Db::open(&path)) {
+        Some(Ok(store)) => (store, None),
+        Some(Err(e)) => (Db::in_memory()?, Some(format!("{e:#}"))),
+        None => (Db::in_memory()?, Some("no place for a database".into())),
+    };
+    let store = Rc::new(store);
+    store.merge_visits(&mut dirs)?;
+    zoxide::sort(&mut dirs, zoxide::now());
+
+    let config = script::config_dir();
+    let host = Host {
+        store: store.clone(),
+        dirs,
+    };
+    let script = Script::load(host, config.as_deref())?;
+    // Earlier formats, which would otherwise be ignored without a word.
+    let obsolete = config.and_then(|dir| {
+        // config.yaml is from ppm 0.1, which was written in Python.
+        let old = ["config.yaml", "config.toml", "init.lua"].map(|name| dir.join(name));
+        old.into_iter().find(|p| p.exists())
+    });
+
+    // Everything on stdout goes to the terminal from here on, so that nothing a
+    // script prints ends up in the directory name the shell is waiting for.
+    let mut out = claim_stdout()?;
+
+    let mut app = App::new(script, store.clone());
+    app.start(view.as_deref(), terms.join(" "));
+    if let Some(problem) = store_problem {
+        app.message = Some(format!("nothing will be saved: {problem}"));
+    }
+    if let Some(path) = obsolete {
+        app.message = Some(format!(
+            "{} is no longer read; use init.luau",
+            path.display()
+        ));
+    }
+    // Ctrl-C during an action must stop the action, not ppm. A handler (rather
+    // than ignoring the signal) is reset to the default in child processes.
+    #[cfg(unix)]
+    signal_hook::flag::register(
+        signal_hook::consts::SIGINT,
+        Arc::new(AtomicBool::new(false)),
+    )?;
+    // The UI goes to stderr so that stdout carries only the chosen directory.
+    let mut terminal = setup()?;
+    let result = run(&mut terminal, &mut app);
+    restore();
+    terminal.show_cursor()?;
+    result?;
+
+    if let Some(path) = app.chosen.take() {
+        app.visit(&path);
+        writeln!(out, "{}", path.display())?;
+    }
+    Ok(())
+}
+
+/// Take the real stdout for ourselves and point file descriptor 1 at stderr.
+#[cfg(unix)]
+fn claim_stdout() -> Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    // The duplicate is close-on-exec, so child processes can't reach it either.
+    let real = std::io::stdout().as_fd().try_clone_to_owned()?;
+    // SAFETY: both descriptors are open for the life of the process.
+    if unsafe { libc::dup2(2, 1) } < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(real.into())
+}
+
+#[cfg(not(unix))]
+fn claim_stdout() -> Result<std::io::Stdout> {
+    Ok(std::io::stdout())
+}
+
+fn setup() -> Result<Tui> {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        restore();
+        hook(info);
+    }));
+    enter()
+}
+
+/// Take over the screen with a terminal that will repaint everything.
+///
+/// `Terminal::clear` is avoided on purpose: it asks for the cursor position by
+/// writing to stdout, which usually is a pipe here.
+fn enter() -> Result<Tui> {
+    enable_raw_mode()?;
+    execute!(
+        stderr(),
+        EnterAlternateScreen,
+        Clear(ClearType::All),
+        EnableMouseCapture
+    )?;
+    Ok(Terminal::new(CrosstermBackend::new(stderr()))?)
+}
+
+fn restore() {
+    let _ = disable_raw_mode();
+    let _ = execute!(stderr(), DisableMouseCapture, LeaveAlternateScreen);
+}
+
+fn run(terminal: &mut Tui, app: &mut App) -> Result<()> {
+    let mut redraw = true;
+    while !app.quit {
+        redraw |= app.poll();
+        if redraw {
+            terminal.draw(|frame| ui::draw(frame, app))?;
+            redraw = false;
+        }
+        if let Some(invocation) = app.pending.take() {
+            restore();
+            terminal.show_cursor()?;
+            let outcome = app.script.run(&invocation);
+            *terminal = enter()?;
+            app.finished(&invocation, outcome);
+            redraw = true;
+            continue;
+        }
+        if event::poll(Duration::from_millis(50))? {
+            redraw |= match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    app.on_key(key);
+                    true
+                }
+                // Pointer motion arrives constantly and mostly changes nothing.
+                Event::Mouse(mouse) => app.on_mouse(mouse),
+                _ => true,
+            };
+        }
+    }
+    Ok(())
+}

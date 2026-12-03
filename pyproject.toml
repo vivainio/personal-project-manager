@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "personal-project-manager"
+description = "Terminal browser for your project directories, GitHub repositories and pull requests, scripted in Luau"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+readme = "README.md"
+authors = [{ name = "Ville Vainio", email = "vivainio@gmail.com" }]
+keywords = ["git", "github", "zoxide", "tui", "luau"]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Rust",
+  "Environment :: Console",
+  "Topic :: Software Development",
+]
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/vivainio/personal-project-manager"
+Issues = "https://github.com/vivainio/personal-project-manager/issues"
+
+[tool.maturin]
+bindings = "bin"
