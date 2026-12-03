@@ -32,7 +32,7 @@ use crate::db::Db;
 use crate::script::{Host, Script};
 
 const USAGE: &str =
-    "usage: ppm [--db PATH] [--view NAME] [--init-config] [--print-defaults] [FILTER...]
+    "usage: ppm [--db PATH] [--view NAME] [--lua-dir PATH] [--init-config] [--print-defaults] [FILTER...]
 
 Browse zoxide directories and their git state (view `dirs`), your GitHub
 repositories (`repos`) and pull requests (`prs`); Ctrl-G switches. Ctrl-A opens
@@ -40,6 +40,7 @@ the action menu. Views, actions and keys are scripted in
 ~/.config/ppm/init.luau (--init-config writes a starter file) and
 plugins/*.luau beside it. The directory
 chosen with Ctrl-O (or `o`) is printed to stdout.
+Use --lua-dir PATH to load the built-in scripts from disk, e.g. --lua-dir ./lua.
 
 Shell function to cd into it:
   p() { local d; d=\"$(ppm \"$@\")\" && [ -n \"$d\" ] && cd -- \"$d\"; }";
@@ -50,6 +51,7 @@ fn main() -> Result<()> {
     let mut db: Option<PathBuf> = None;
     let mut terms = Vec::new();
     let mut view: Option<String> = None;
+    let mut lua_dir: Option<PathBuf> = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -62,7 +64,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             Some("--print-defaults") => {
-                for (name, code) in script::DEFAULTS {
+                for (name, code) in std::iter::once(script::HERDR_MODULE).chain(script::DEFAULTS) {
                     println!("-- ======== {name} ========\n{code}");
                 }
                 return Ok(());
@@ -80,6 +82,9 @@ fn main() -> Result<()> {
                 view = Some(name.to_string_lossy().into_owned());
             }
             Some("--db") => db = Some(args.next().context("--db needs a path")?.into()),
+            Some("--lua-dir") => {
+                lua_dir = Some(args.next().context("--lua-dir needs a path")?.into())
+            }
             Some(s) if s.starts_with('-') => bail!("unknown option {s}\n\n{USAGE}"),
             _ => terms.push(arg.to_string_lossy().into_owned()),
         }
@@ -110,7 +115,7 @@ fn main() -> Result<()> {
         store: store.clone(),
         dirs,
     };
-    let script = Script::load(host, config.as_deref())?;
+    let script = Script::load(host, config.as_deref(), lua_dir.as_deref())?;
     // Earlier formats, which would otherwise be ignored without a word.
     let obsolete = config.and_then(|dir| {
         // config.yaml is from ppm 0.1, which was written in Python.

@@ -1,22 +1,10 @@
 -- The built-in action menus. ~/.config/ppm/init.luau runs after all built-ins
 -- and can add to, replace or remove anything.
 
-local function herdr(...)
-  return ppm.run({ "herdr-app", "do", ... })
-end
-
--- The id of the Herdr space whose folder is `dir`, if there is one.
-local function space_for(dir)
-  local listing = ppm.json(ppm.capture({ "herdr-app", "ls" }))
-  for _, space in ipairs(listing.spaces) do
-    if space.folder == dir then
-      return space.id
-    end
-  end
-end
+local herdr = require("@ppm/herdr")
 
 local function claude_space(ctx)
-  return herdr("space.new", "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
+  return herdr.run("space.new", "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
 end
 
 local function clone(ctx)
@@ -32,9 +20,9 @@ ppm.action({
   label = "workspace: switch to its space, or new one with claude",
   quit = true,
   run = function(ctx)
-    local id = space_for(ctx.dir)
+    local id = herdr.space_for(ctx.dir)
     if id then
-      return herdr("space.select", "--id", id)
+      return herdr.run("space.select", "--id", id)
     end
     return claude_space(ctx)
   end,
@@ -51,7 +39,7 @@ ppm.action({
       label = "in a new tab of the current space",
       quit = true,
       run = function(ctx)
-        return herdr("tab.new", "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
+        return herdr.run("tab.new", "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
       end,
     },
     {
@@ -62,7 +50,7 @@ ppm.action({
         if not task then
           return
         end
-        local id = space_for(ctx.dir)
+        local id = herdr.space_for(ctx.dir)
         local args = id and { "tab.new", "--space", id } or { "space.new" }
         for _, arg in ipairs({ "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]' }) do
           table.insert(args, arg)
@@ -73,7 +61,7 @@ ppm.action({
         end
         table.insert(args, "--focus")
         table.insert(args, "false")
-        return herdr(table.unpack(args))
+        return herdr.run(table.unpack(args))
       end,
     },
     { key = "h", label = "here, in this terminal", run = "claude" },

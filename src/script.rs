@@ -27,6 +27,8 @@ use crate::keys;
 use crate::view::slashed;
 use crate::zoxide::{self, Dir};
 
+pub const HERDR_MODULE: (&str, &str) = ("herdr.luau", include_str!("../lua/herdr.luau"));
+
 /// The built-in scripts, in load order.
 pub const DEFAULTS: [(&str, &str); 6] = [
     ("lib.luau", include_str!("../lua/lib.luau")),
@@ -582,22 +584,55 @@ fn expand_home(path: &str) -> PathBuf {
 
 impl Script {
     /// The built-in scripts only.
+    #[cfg(test)]
     pub fn new(host: Host) -> Result<Self> {
+        Self::built_ins(host, None)
+    }
+
+    fn built_ins(host: Host, lua_dir: Option<&Path>) -> Result<Self> {
+        use std::borrow::Cow;
+
+        let lua_dir = lua_dir.map(std::path::absolute).transpose()?;
+        let source = |(name, embedded): (&'static str, &'static str)| {
+            if let Some(dir) = &lua_dir {
+                let path = dir.join(name);
+                let code = fs::read_to_string(&path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                Ok::<_, anyhow::Error>((
+                    Cow::Owned(path.to_string_lossy().into_owned()),
+                    Cow::Owned(code),
+                ))
+            } else {
+                Ok((Cow::Borrowed(name), Cow::Borrowed(embedded)))
+            }
+        };
         let script = Self {
             lua: Lua::new(),
             shared: Rc::default(),
             jobs: Rc::new(Jobs::new()),
         };
         script.install(host).map_err(|e| anyhow!("{e}"))?;
-        for (name, code) in DEFAULTS {
-            script.exec(code, name)?;
+        let (name, code) = source(HERDR_MODULE)?;
+        let herdr: Table = script
+            .lua
+            .load(code.as_ref())
+            .set_name(format!("@{name}"))
+            .eval()
+            .map_err(|e| anyhow!("{e}"))?;
+        script
+            .lua
+            .register_module("@ppm/herdr", herdr)
+            .map_err(|e| anyhow!("{e}"))?;
+        for default in DEFAULTS {
+            let (name, code) = source(default)?;
+            script.exec(&code, &name)?;
         }
         Ok(script)
     }
 
     /// The built-ins, then the user's files from the config directory.
-    pub fn load(host: Host, config: Option<&Path>) -> Result<Self> {
-        let script = Self::new(host)?;
+    pub fn load(host: Host, config: Option<&Path>, lua_dir: Option<&Path>) -> Result<Self> {
+        let script = Self::built_ins(host, lua_dir)?;
         for path in config.map(user_files).transpose()?.unwrap_or_default() {
             let code = fs::read_to_string(&path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
@@ -1345,7 +1380,7 @@ mod tests {
     }
 
     fn script() -> Script {
-        Script::load(host(), None).unwrap()
+        Script::load(host(), None, None).unwrap()
     }
 
     fn item(script: &Script, fields: &[(&str, &str)]) -> Table {
@@ -1560,7 +1595,7 @@ mod tests {
         fs::write(&init, code).unwrap();
         let host = host();
         let store = host.store.clone();
-        Script::load(host, Some(&dir)).unwrap();
+        Script::load(host, Some(&dir), None).unwrap();
         assert_eq!(store.get("user:org").unwrap().unwrap().0, "acme");
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1583,14 +1618,14 @@ mod tests {
         fs::write(dir.join("init.luau"), init).unwrap();
         let host = host();
         let store = host.store.clone();
-        let script = Script::load(host, Some(&dir)).unwrap();
+        let script = Script::load(host, Some(&dir), None).unwrap();
         assert_eq!(script.views(), ["dirs", "repos", "prs", "first", "second"]);
         let order = store.get("user:order").unwrap().unwrap().0;
         assert_eq!(order, "first second init");
 
         // A broken file is named, not skipped.
         fs::write(dir.join("plugins/c.luau"), "oops(").unwrap();
-        let error = Script::load(self::host(), Some(&dir))
+        let error = Script::load(self::host(), Some(&dir), None)
             .map(|_| ())
             .unwrap_err();
         assert!(error.to_string().contains("c.luau"), "{error}");

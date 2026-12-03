@@ -8,19 +8,21 @@ local branches = {} -- branches[dir] = list, once loaded
 local pin_numbers = {}
 local any_pins = false
 
--- Pins first, then zoxide's order (which includes ppm's own visits), then
--- clones zoxide hasn't seen. Change this to rank your own way.
+-- Pins first, then Git roots, then other directories. Within each group,
+-- zoxide entries keep their order and unseen clones follow them.
 local function items()
-  local list, seen = {}, {}
-  local function add(path)
+  local list, other, seen = {}, {}, {}
+  local function add(path, pinned)
     if not seen[path] and ppm.is_dir(path) then
       seen[path] = true
-      table.insert(list, {
+      local is_repo_root = ppm.exists(path .. "/.git")
+      table.insert(if pinned or is_repo_root then list else other, {
         id = path,
         kind = "dir",
         dir = path,
         name = lib.basename(path),
         path = lib.tilde(path),
+        is_repo_root = is_repo_root,
       })
       return true
     end
@@ -29,7 +31,7 @@ local function items()
   pin_numbers, any_pins = {}, false
   local number = 0
   for _, path in ppm.pins() do
-    if add(path) then
+    if add(path, true) then
       number += 1
       pin_numbers[path] = number
       any_pins = true
@@ -43,6 +45,9 @@ local function items()
   end
   for path in added do
     add(path)
+  end
+  for _, item in other do
+    table.insert(list, item)
   end
   return list
 end
@@ -88,7 +93,11 @@ local function row(item)
     local mark = if not n then "  " elseif n <= 9 then n .. " " else "* "
     table.insert(cell, { text = mark, fg = "magenta", bold = true })
   end
-  table.insert(cell, { text = item.path, match = true, shorten = true })
+  if item.is_repo_root then
+    table.insert(cell, { text = item.name, bold = true })
+    table.insert(cell, { text = "  " })
+  end
+  table.insert(cell, { text = item.path, dim = item.is_repo_root, match = true, shorten = true })
   local state = lib.states[item.dir]
   item.root = state and state.root or nil
   if state and state.status then
