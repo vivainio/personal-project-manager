@@ -98,6 +98,7 @@ fn work(queue: &Queue, tx: &Sender<Finished>) {
                 .args(args)
                 .current_dir(&job.cwd)
                 .envs(job.env)
+                .env("GIT_TERMINAL_PROMPT", "0")
                 .stdin(Stdio::null())
                 .output()
                 .map_err(|e| format!("cannot run {program}: {e}")),

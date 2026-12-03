@@ -18,13 +18,8 @@ ppm.action({
   on = "dir",
   key = "w",
   label = "workspace: switch to its space, or new one with claude",
-  run = function(ctx)
-    local id = herdr.space_for(ctx.dir, ctx.name)
-    if id then
-      return herdr.run("space.select", "--id", id)
-    end
-    return claude_space(ctx)
-  end,
+  inline = true,
+  run = herdr.switch_workspace,
 })
 
 ppm.action({
@@ -70,8 +65,10 @@ ppm.action({
   on = "dir",
   key = "p",
   label = "git pull",
-  pause = true,
-  run = "git pull",
+  inline = true,
+  run = function(ctx)
+    ppm.lib.pull(ctx)
+  end,
   when = function(ctx)
     return ctx.root ~= nil
   end,

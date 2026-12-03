@@ -22,6 +22,7 @@ bind("global", "ctrl-j", "down")
 bind("global", "f1", "view:dirs")
 bind("global", "f2", "view:repos")
 bind("global", "f3", "view:prs")
+bind("global", "f4", "view:jobs")
 
 -- Lists: other characters type into the filter. --------------------------------
 bind("list", "ctrl-a", "actions", { button = "actions" })

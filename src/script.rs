@@ -30,12 +30,13 @@ use crate::zoxide::{self, Dir};
 pub const HERDR_MODULE: (&str, &str) = ("herdr.luau", include_str!("../lua/herdr.luau"));
 
 /// The built-in scripts, in load order.
-pub const DEFAULTS: [(&str, &str); 6] = [
+pub const DEFAULTS: [(&str, &str); 7] = [
     ("lib.luau", include_str!("../lua/lib.luau")),
     ("actions.luau", include_str!("../lua/actions.luau")),
     ("dirs.luau", include_str!("../lua/dirs.luau")),
     ("repos.luau", include_str!("../lua/repos.luau")),
     ("prs.luau", include_str!("../lua/prs.luau")),
+    ("jobs.luau", include_str!("../lua/jobs.luau")),
     ("keys.luau", include_str!("../lua/keys.luau")),
 ];
 /// Written by `--init-config`.
@@ -1404,7 +1405,7 @@ mod tests {
     #[test]
     fn built_ins_register_views_and_menus() {
         let script = script();
-        assert_eq!(script.views(), ["dirs", "repos", "prs"]);
+        assert_eq!(script.views(), ["dirs", "repos", "prs", "jobs"]);
         // `git pull` is hidden outside a repository.
         assert_eq!(keys(&script, "dir", &item(&script, &[])), "wcf");
         assert_eq!(keys(&script, "branch", &item(&script, &[])), "scl");
@@ -1624,7 +1625,10 @@ mod tests {
         let host = host();
         let store = host.store.clone();
         let script = Script::load(host, Some(&dir), None).unwrap();
-        assert_eq!(script.views(), ["dirs", "repos", "prs", "first", "second"]);
+        assert_eq!(
+            script.views(),
+            ["dirs", "repos", "prs", "jobs", "first", "second"]
+        );
         let order = store.get("user:order").unwrap().unwrap().0;
         assert_eq!(order, "first second init");
 
