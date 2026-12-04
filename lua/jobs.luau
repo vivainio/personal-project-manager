@@ -12,14 +12,15 @@ local history: { PullJob } = {}
 local pulling: { [string]: boolean } = {}
 
 local view = ppm.view("jobs", {
-  load = function(self)
+  load = function(self: View)
     self:set(history)
   end,
-  row = function(job: PullJob)
-    return { {
+  row = function(job: PullJob): { Cell }
+    local line: { Span } = {
       { text = job.title, match = true },
       { text = "  " .. job.state, fg = if job.state == "failed" then "red" else nil, dim = true },
-    } }
+    }
+    return { line }
   end,
   filter = function(job: PullJob)
     return job.title
@@ -56,9 +57,6 @@ function lib.pull(ctx: { root: string })
     job.output = if output ~= "" then output else "No output"
     view:refresh(job.id)
     ppm.flash(title .. " " .. job.state .. " · F4 Jobs")
-    local dirs = ppm.views.dirs
-    if dirs and dirs.reload then
-      dirs.reload(dirs, { dir = root })
-    end
+    lib.repo_changed(root)
   end, { cwd = root, urgent = true })
 end

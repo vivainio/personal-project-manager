@@ -653,6 +653,11 @@ impl Script {
         Ok(script)
     }
 
+    #[cfg(test)]
+    pub fn lua(&self) -> &Lua {
+        &self.lua
+    }
+
     pub fn exec(&self, code: &str, name: &str) -> Result<()> {
         self.lua
             .load(code)
@@ -1384,7 +1389,7 @@ pub fn init(path: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     pub fn host() -> Host {

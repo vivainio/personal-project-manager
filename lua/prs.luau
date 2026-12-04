@@ -2,15 +2,16 @@
 -- Type `@name` to narrow to a project.
 
 local lib = ppm.lib
-local view
+local view: View
+type PrItem = PrContext & { id: string, kind: "pr", url: string, info: GhPr }
 
-local prs = {}
+local prs: { GhPr } = {}
 local fetching = false
-local problem = nil
-local details = {} -- details[url] = "loading" | table | { error }
+local problem: string? = nil
+local details: { [string]: FetchState } = {} -- by url
 
-local function items()
-  local list = {}
+local function items(): { PrItem }
+  local list: { PrItem } = {}
   for _, pr in prs do
     table.insert(list, lib.repo_fields({
       id = pr.url,
@@ -18,7 +19,7 @@ local function items()
       url = pr.url,
       number = pr.number,
       info = pr,
-    }, pr.repository.nameWithOwner))
+    }, (pr.repository :: { nameWithOwner: string }).nameWithOwner))
   end
   return list
 end
@@ -34,49 +35,50 @@ local function fetch()
   end
   fetching, problem, details = true, nil, {}
   update()
-  local argv = { "gh", "search", "prs", "--author", "@me", "--state", "open", "--sort", "updated", "--limit", "200" }
-  table.insert(argv, "--json")
-  table.insert(argv, "number,title,repository,author,createdAt,url,isDraft")
+  local argv = { "gh", "search", "prs", "--author", "@me", "--state", "open", "--sort", "updated", "--limit", "200",
+    "--json", "number,title,repository,author,createdAt,url,isDraft" }
   ppm.spawn(argv, function(ok, out, err)
     fetching = false
     if ok then
       prs = ppm.json(out)
     else
-      problem = lib.oneline(err)
-      ppm.message(problem)
+      local message = lib.oneline(err)
+      problem = message
+      ppm.message(message)
     end
     update()
   end, { urgent = true })
 end
 
-local function row(item)
+local function row(item: PrItem): { Cell }
   local pr = item.info
   return {
-    { { text = item.name, match = true }, { text = " #" .. item.number, fg = "cyan" } },
-    { { text = if pr.isDraft then "draft " else "", dim = true }, { text = pr.title } },
+    { { text = item.name, match = true }, { text = " #" .. item.number, fg = "cyan" } } :: { Span },
+    { { text = if pr.isDraft then "draft " else "", dim = true }, { text = pr.title } } :: { Span },
     { text = lib.age(ppm.parse_time(pr.createdAt)), dim = true },
   }
 end
 
-local function load_detail(item)
-  details[item.id] = "loading"
+local function load_detail(item: PrItem)
+  details[item.id] = { loading = true }
   local fields = "body,headRefName,baseRefName,reviewDecision,additions,deletions,statusCheckRollup"
   local argv = { "gh", "pr", "view", tostring(item.number), "--repo", item.repo, "--json", fields }
-  ppm.spawn(argv, function(ok, out, err)
-    details[item.id] = if ok then ppm.json(out) else { error = lib.oneline(err) }
+  lib.fetch_json(argv, { key = "pr", urgent = true }, function(result)
+    details[item.id] = result
     view:refresh(item.id)
-  end, { key = "pr", urgent = true })
+  end)
 end
 
-local function check_lines(checks)
-  local lines = {}
-  for _, check in checks or {} do
+local function check_lines(checks: { GhCheck }?): { Cell }
+  local lines: { Cell } = {}
+  local list: { GhCheck } = checks or {}
+  for _, check in list do
     local result = check.conclusion
     if not result or result == "" then
       result = check.state or check.status or "?"
     end
     local color = if result == "SUCCESS" then "green" elseif result == "FAILURE" then "red" else "yellow"
-    table.insert(lines, { { text = result:lower() .. " ", fg = color }, { text = check.name or check.context or "" } })
+    table.insert(lines, { { text = (result :: string):lower() .. " ", fg = color }, { text = check.name or check.context or "" } } :: { Span })
   end
   if #lines == 0 then
     lines = { { text = "no checks", dim = true } }
@@ -84,21 +86,22 @@ local function check_lines(checks)
   return lines
 end
 
-local function detail(item)
+local function detail(item: PrItem): { Section }
   local pr = item.info
-  local about = {
+  local about: { Cell } = {
     { text = pr.title, bold = true },
     { text = (pr.author and pr.author.login or "ghost") .. "  " .. item.url, dim = true },
   }
-  local more = details[item.id]
+  local state = details[item.id]
   -- A fetch for another pull request may have displaced this one in the queue.
-  if more == nil or more == "loading" then
+  if state == nil or state.loading then
     load_detail(item)
     return { { title = item.repo .. " #" .. item.number, lines = about } }
-  elseif more.error then
-    table.insert(about, { text = more.error, fg = "red" })
+  elseif state.error then
+    table.insert(about, { text = state.error, fg = "red" })
     return { { title = item.repo .. " #" .. item.number, lines = about } }
   end
+  local more = state.data
   local review = more.reviewDecision
   table.insert(about, more.headRefName .. " → " .. more.baseRefName .. "  +" .. more.additions .. " -" .. more.deletions)
   if review and review ~= "" then
@@ -113,7 +116,7 @@ end
 
 view = ppm.view("prs", {
   split = 55,
-  columns = { "30%", "fill", 4 },
+  columns = { "30%", "fill", 4 } :: { any },
   load = function()
     fetch()
     lib.scan(update)
@@ -126,10 +129,10 @@ view = ppm.view("prs", {
     lib.scan(update)
   end,
   row = row,
-  filter = function(item)
+  filter = function(item: PrItem)
     local pr = item.info
     local project = if item.project then " @" .. item.project else ""
-    return item.repo .. project .. " #" .. item.number .. " " .. pr.title .. " " .. (pr.author and pr.author.login or "")
+    return item.repo .. project .. " #" .. item.number .. " " .. pr.title
   end,
   detail = detail,
   open = function()

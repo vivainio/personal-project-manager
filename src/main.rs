@@ -3,6 +3,8 @@ mod db;
 mod fuzzy;
 mod jobs;
 mod keys;
+#[cfg(test)]
+mod lua_tests;
 mod mouse;
 mod script;
 mod ui;

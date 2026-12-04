@@ -238,7 +238,7 @@ discovery, ages, path shortening.
 ppm.bind(mode, key, target, options)
 ```
 
-* `mode` is one or a list of: a view (`dirs`, `repos`, `prs`) for its list; `view.section`
+* `mode` is one or a list of: a view (`dirs`, `repos`, `prs`, `jobs`) for its list; `view.section`
   (`dirs.branches`, `dirs.changes`, `repos.pulls`); `list` or `sections` for all of either;
   `global` for both; `picker`, `pager`, `menu`, `menu_filter`, `section_filter`. The narrowest wins.
 * `key` is a character, `enter`, `esc`, `tab`, `shift-tab`, `space`, arrows, `pageup`, `pagedown`,

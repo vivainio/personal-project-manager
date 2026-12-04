@@ -1,30 +1,40 @@
 -- From WSL, Herdr's app is the Windows `herdr-app.exe`, which Linux won't find
 -- under the name `herdr-app`.
-local herdr_app
-local function herdr_program()
-  if not herdr_app then
-    herdr_app = "herdr-app"
-    if not ppm.windows and not pcall(ppm.try, { "herdr-app", "--version" }) then
-      herdr_app = "herdr-app.exe"
-    end
-  end
-  return herdr_app
+local herdr_app: string?
+
+-- Settle on a name, given how starting `herdr-app` went.
+local function settle(failure: string?): string
+  local missing = failure and failure:find("cannot run herdr-app:", 1, true)
+  local name = if missing and not ppm.windows then "herdr-app.exe" else "herdr-app"
+  herdr_app = name
+  return name
 end
 
-local function herdr_spaces()
+-- The name to run. Finding out blocks; `list_in_background` is the other way.
+local function herdr_program(): string
+  if herdr_app then
+    return herdr_app
+  end
+  local ran, failure = pcall(function()
+    ppm.try({ "herdr-app", "--version" })
+  end)
+  return settle(if ran then nil else tostring(failure))
+end
+
+local function herdr_spaces(): { HerdrSpace }
   return ppm.json(ppm.capture({ herdr_program(), "ls" })).spaces
 end
 
-local function herdr_machine(spaces)
+local function herdr_machine(spaces: { HerdrSpace }?): string?
   local configured = ppm.getenv("PPM_HERDR_MACHINE")
   if configured and configured ~= "" then
     return configured
   end
   local terminal = ppm.getenv("HC_TERMINAL_ID")
   if not terminal then
-    return
+    return nil
   end
-  local machine
+  local machine: string? = nil
   for _, space in ipairs(spaces or herdr_spaces()) do
     if space.machine and space.machine ~= "" then
       local address = space.machine .. "/" .. terminal
@@ -32,7 +42,7 @@ local function herdr_machine(spaces)
         for _, pane in ipairs(tab.terminals) do
           if pane.terminal == address or table.find(pane.sub_agents or {}, address) then
             if machine and machine ~= space.machine then
-              return
+              return nil
             end
             machine = space.machine
           end
@@ -43,7 +53,7 @@ local function herdr_machine(spaces)
   return machine
 end
 
-local function command(action, spaces, ...)
+local function command(action: string, spaces: { HerdrSpace }?, ...: string): { string }?
   local program = herdr_program()
   local argv = { program, "do", action, ... }
   -- Scripted space creation defaults to the app host. Route Linux paths to WSL.
@@ -51,7 +61,7 @@ local function command(action, spaces, ...)
     local machine = herdr_machine(spaces)
     if not machine then
       ppm.message("Cannot detect the Herdr machine. Set PPM_HERDR_MACHINE to its name in Herdr App.")
-      return
+      return nil
     end
     table.insert(argv, "--machine")
     table.insert(argv, machine)
@@ -59,21 +69,36 @@ local function command(action, spaces, ...)
   return argv
 end
 
-local function run(action, ...)
+local function run(action: string, ...: string): boolean
   local argv = command(action, nil, ...)
-  return argv and ppm.run(argv) or false
+  return if argv then ppm.run(argv) else false
+end
+
+-- Arguments that start `program` in `dir`, in a new space or tab.
+local function program_args(program: string, name: string, dir: string): { string }
+  return { "--name", name, "--folder", dir, "--argv", ppm.to_json({ program }) }
+end
+
+local function claude_args(ctx: Place): { string }
+  return program_args("claude", ctx.name, ctx.dir)
+end
+
+-- `action` is "space.new" or "tab.new".
+local function claude(ctx: Place, action: string): boolean
+  return run(action, table.unpack(claude_args(ctx)))
 end
 
 -- A workspace switch can match its name even when its saved folder differs.
-local function find_space(spaces, machine, dir, name)
-  local best, best_score
+local function find_space(spaces: { HerdrSpace }, machine: string?, dir: string, name: string?): HerdrSpace?
+  local best: HerdrSpace? = nil
+  local best_score: number? = nil
   for _, space in ipairs(spaces) do
     if not machine or space.machine == machine then
       local score = if space.folder == dir then 1 else 0
       if name and space.name == name then
         score += 2
       end
-      if score > 0 and (not best_score or score > best_score or (score == best_score and space.active)) then
+      if score > 0 and (not best_score or score > (best_score :: number) or (score == best_score and space.active == true)) then
         best, best_score = space, score
       end
     end
@@ -81,7 +106,7 @@ local function find_space(spaces, machine, dir, name)
   return best
 end
 
-local function workspace_for(dir: string, name: string?)
+local function workspace_for(dir: string, name: string?): HerdrSpace?
   local spaces = herdr_spaces()
   return find_space(spaces, herdr_machine(spaces), dir, name)
 end
@@ -89,6 +114,23 @@ end
 local function space_for(dir: string, name: string?): string?
   local space = workspace_for(dir, name)
   return space and space.id
+end
+
+-- In a new tab of the directory's space, or else in a new space.
+local function claude_in_background(ctx: DirContext, task: string): boolean
+  local id = space_for(ctx.dir)
+  local args = claude_args(ctx)
+  if id then
+    table.insert(args, 1, id)
+    table.insert(args, 1, "--space")
+  end
+  if task ~= "" then
+    table.insert(args, "--task")
+    table.insert(args, task)
+  end
+  table.insert(args, "--focus")
+  table.insert(args, "false")
+  return run(if id then "tab.new" else "space.new", table.unpack(args))
 end
 
 local function open_lazygit(ctx: { dir: string }): boolean
@@ -106,43 +148,52 @@ local function open_lazygit(ctx: { dir: string }): boolean
       end
     end
   end
-  return run("tab.new", "--space", space.id, "--name", "lazygit", "--folder", ctx.dir, "--argv", '["lazygit"]')
+  return run("tab.new", "--space", space.id, table.unpack(program_args("lazygit", "lazygit", ctx.dir)))
 end
 
-local function list_in_background(done, urgent)
+-- List the spaces without blocking: until a name is settled on, the listing
+-- itself is what finds out.
+local function list_in_background(done: Done, urgent: boolean)
   local program = herdr_app or "herdr-app"
   ppm.spawn({ program, "ls" }, function(ok, out, err)
-    if not ok and not herdr_app and not ppm.windows and err:find("cannot run herdr-app:", 1, true) == 1 then
-      herdr_app = "herdr-app.exe"
-      ppm.spawn({ herdr_app, "ls" }, done, { urgent = urgent })
+    local name = herdr_app or settle(if ok then nil else err)
+    if name ~= program then
+      ppm.spawn({ name, "ls" }, done, { urgent = urgent })
       return
     end
-    herdr_app = program
     done(ok, out, err)
   end, { urgent = urgent })
 end
 
-local cached_spaces = {}
-local cached_machine
-local listeners: { (string?) -> () }? = nil
+local cached_spaces: { HerdrSpace } = {}
+local cached_machine: string? = nil
+local changed: { () -> () } = {}
+-- Callbacks of the refresh under way, if any.
+local waiting: { (string?) -> () }? = nil
+
+-- Call `listener` whenever the cached spaces have been read again.
+local function on_workspaces_changed(listener: () -> ())
+  table.insert(changed, listener)
+end
 
 local function cached_space_for(dir: string, name: string): string?
   local space = find_space(cached_spaces, cached_machine, dir, name)
   return space and space.id
 end
 
+-- Read the spaces in the background, then call `done` with any problem.
 local function refresh_workspaces(done: ((string?) -> ())?)
-  if listeners then
+  if waiting then
     if done then
-      table.insert(listeners, done)
+      table.insert(waiting, done)
     end
     return
   end
-  local callbacks = if done then { done } else {}
-  listeners = callbacks
+  local callbacks: { (string?) -> () } = if done then { done } else {}
+  waiting = callbacks
   list_in_background(function(ok, out, err)
-    listeners = nil
-    local problem
+    waiting = nil
+    local problem: string? = nil
     if not ok then
       problem = "Herdr workspace lookup failed: " .. (if err ~= "" then err else out)
     else
@@ -152,9 +203,8 @@ local function refresh_workspaces(done: ((string?) -> ())?)
       else
         cached_spaces = listing.spaces
         cached_machine = herdr_machine(cached_spaces)
-        local dirs = ppm.views.dirs
-        if dirs then
-          dirs:refresh()
+        for _, listener in changed do
+          listener()
         end
       end
     end
@@ -165,57 +215,71 @@ local function refresh_workspaces(done: ((string?) -> ())?)
 end
 
 local switching = false
-local function switch_workspace(ctx: { dir: string, name: string })
+
+local function end_switch(problem: string?)
+  switching = false
+  if problem then
+    ppm.flash(problem)
+  end
+end
+
+-- Select space `id`, or make one when there is none. A cached id may be stale,
+-- so with `from_cache` a failure reads the spaces again and has one more go.
+local function select_space(ctx: DirContext, id: string?, from_cache: boolean)
+  local argv = if id
+    then command("space.select", cached_spaces, "--id", id)
+    else command("space.new", cached_spaces, table.unpack(claude_args(ctx)))
+  if not argv then
+    return end_switch()
+  end
+  ppm.spawn(argv, function(ok, out, err)
+    if not ok and from_cache then
+      refresh_workspaces(function(problem)
+        if problem then
+          end_switch(problem)
+        else
+          select_space(ctx, cached_space_for(ctx.dir, ctx.name), false)
+        end
+      end)
+    elseif not ok then
+      end_switch("Herdr workspace switch failed: " .. (if err ~= "" then err else out))
+    else
+      end_switch()
+      if not id then
+        refresh_workspaces()
+      end
+    end
+  end, { urgent = true })
+end
+
+local function switch_workspace(ctx: DirContext)
   if switching then
     ppm.flash("Herdr workspace switch already running")
     return
   end
   switching = true
-
-  local select_space
-  local function lookup(problem: string?)
-    if problem then
-      switching = false
-      ppm.flash(problem)
-      return
-    end
-    select_space(cached_space_for(ctx.dir, ctx.name), false)
-  end
-
-  function select_space(id: string?, from_cache: boolean)
-    local argv = if id then command("space.select", cached_spaces, "--id", id)
-      else command("space.new", cached_spaces, "--name", ctx.name, "--folder", ctx.dir, "--argv", '["claude"]')
-    if not argv then
-      switching = false
-      return
-    end
-    ppm.spawn(argv, function(selected, response, stderr)
-      if not selected and from_cache then
-        refresh_workspaces(lookup)
-        return
-      end
-      switching = false
-      if not selected then
-        ppm.flash("Herdr workspace switch failed: " .. (if stderr ~= "" then stderr else response))
-      elseif not id then
-        refresh_workspaces()
-      end
-    end, { urgent = true })
-  end
-
   local id = cached_space_for(ctx.dir, ctx.name)
   if id then
-    select_space(id, true)
-  else
-    refresh_workspaces(lookup)
+    select_space(ctx, id, true)
+    return
   end
+  refresh_workspaces(function(problem)
+    if problem then
+      end_switch(problem)
+    else
+      select_space(ctx, cached_space_for(ctx.dir, ctx.name), false)
+    end
+  end)
 end
 
 return {
   run = run,
+  claude = claude,
+  claude_in_background = claude_in_background,
   space_for = space_for,
   switch_workspace = switch_workspace,
   refresh_workspaces = refresh_workspaces,
+  on_workspaces_changed = on_workspaces_changed,
   cached_space_for = cached_space_for,
   open_lazygit = open_lazygit,
 }

@@ -1,7 +1,7 @@
 -- Key bindings: ppm.bind(mode or modes, key, command | function | "entry:<key>" | false, options)
 --
 -- Modes, narrowest first:
---   "<view>"            the list of a view: dirs, repos, prs
+--   "<view>"            the list of a view: dirs, repos, prs, jobs
 --   "<view>.<section>"  a section of its detail pane, e.g. dirs.branches
 --   "list", "sections"  every list, every section
 --   "global"            both of the above

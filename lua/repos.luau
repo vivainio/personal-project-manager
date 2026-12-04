@@ -1,19 +1,20 @@
 -- The `repos` view: your GitHub repositories and where they are cloned.
 
 local lib = ppm.lib
-local view
+local view: View
+type RepoItem = RepoContext & { id: string, kind: "repo", url: string, info: GhRepo }
 
 local CACHE = "ppm.repos"
 local FIELDS = "nameWithOwner,description,url,isPrivate,isFork,isArchived,pushedAt"
 
-local repos = {}
+local repos: { GhRepo } = {}
 local show_forks = false
 local fetching = false
-local problem = nil
-local pulls = {} -- pulls[repo] = "loading" | { list } | { error }
+local problem: string? = nil
+local pulls: { [string]: FetchState } = {}
 
-local function items()
-  local list = {}
+local function items(): { RepoItem }
+  local list: { RepoItem } = {}
   for _, repo in repos do
     if show_forks or not repo.isFork then
       table.insert(list, lib.repo_fields({
@@ -53,7 +54,8 @@ local function fetch()
   for _, org in ppm.settings.orgs do
     table.insert(owners, org)
   end
-  local found, left = {}, #owners
+  local found: { GhRepo } = {}
+  local left = #owners
   for _, owner in owners do
     local argv = { "gh", "repo", "list" }
     if owner ~= "" then
@@ -79,7 +81,7 @@ local function fetch()
       if problem then
         ppm.message(problem)
       else
-        table.sort(found, function(a, b)
+        table.sort(found, function(a: GhRepo, b: GhRepo)
           return (a.pushedAt or "") > (b.pushedAt or "")
         end)
         repos = found
@@ -91,9 +93,9 @@ local function fetch()
   update()
 end
 
-local function row(item)
+local function row(item: RepoItem): { Cell }
   local repo = item.info
-  local name = { { text = repo.nameWithOwner, match = true } }
+  local name: { Span } = { { text = repo.nameWithOwner, match = true } }
   if repo.isPrivate then
     table.insert(name, { text = " private", dim = true })
   end
@@ -103,7 +105,7 @@ local function row(item)
   if repo.isArchived then
     table.insert(name, { text = " archived", dim = true })
   end
-  local clone = {}
+  local clone: { Span } = {}
   if item.cloned then
     local expected = item.dir == lib.expected_path(item.name)
     table.insert(clone, { text = "✓", fg = if expected then "green" else "yellow" })
@@ -118,19 +120,20 @@ local function row(item)
   return { name, { text = lib.age(pushed), dim = true }, clone }
 end
 
-local function pull_section(item)
+local function pull_section(item: RepoItem): Section
   local state = pulls[item.repo]
   if state == nil then
     return { title = "pull requests", lines = { { text = "enter: show open pull requests", dim = true } } }
-  elseif state == "loading" then
+  elseif state.loading then
     return { title = "pull requests", lines = { "loading…" } }
   elseif state.error then
     return { title = "pull requests", lines = { { text = state.error, fg = "red" } } }
-  elseif #state == 0 then
+  elseif #state.data == 0 then
     return { title = "pull requests", lines = { { text = "none open", dim = true } } }
   end
-  local rows = {}
-  for _, pr in state do
+  local rows: { Row } = {}
+  local open: { GhPr } = state.data
+  for _, pr in open do
     local author = pr.author and pr.author.login or "ghost"
     table.insert(rows, {
       id = tostring(pr.number),
@@ -144,17 +147,17 @@ local function pull_section(item)
       },
     })
   end
-  return { id = "pulls", title = "pull requests (" .. #rows .. ")", columns = { 6, 4, "fill", "20%" }, rows = rows }
+  return { id = "pulls", title = "pull requests (" .. #rows .. ")", columns = { 6, 4, "fill", "20%" } :: { any }, rows = rows }
 end
 
-local function detail(item)
+local function detail(item: RepoItem): { Section }
   local repo = item.info
   if item.cloned then
     lib.status(item.dir, { urgent = true }, function()
       view:refresh(item.id)
     end)
   end
-  local about = {
+  local about: { Cell } = {
     repo.description or "",
     { text = repo.url, dim = true },
     if item.cloned
@@ -169,8 +172,8 @@ end
 
 view = ppm.view("repos", {
   split = 55,
-  columns = { "fill", 4, "30%" },
-  load = function(self)
+  columns = { "fill", 4, "30%" } :: { any },
+  load = function(self: View)
     local cached = ppm.get(CACHE)
     local cache = cached and ppm.json(cached)
     local usable = cache and cache.owners == owners_key()
@@ -192,12 +195,12 @@ view = ppm.view("repos", {
     lib.scan(update)
   end,
   row = row,
-  filter = function(item)
+  filter = function(item: RepoItem)
     -- `@name` narrows to a project.
     return item.repo .. (if item.project then " @" .. item.project else "")
   end,
   detail = detail,
-  open = function(item)
+  open = function(item: RepoItem)
     lib.show_pulls(item)
     return true
   end,
@@ -214,15 +217,16 @@ function lib.show_pulls(ctx)
   if not repo then
     return
   end
-  if pulls[repo] and not pulls[repo].error then
+  local state = pulls[repo]
+  if state and not state.error then
     ppm.command("next_pane")
     return
   end
-  pulls[repo] = "loading"
+  pulls[repo] = { loading = true }
   view:refresh(repo)
   local fields = "number,title,author,url,createdAt"
-  ppm.spawn({ "gh", "pr", "list", "--repo", repo, "--json", fields }, function(ok, out, err)
-    pulls[repo] = if ok then ppm.json(out) else { error = lib.oneline(err) }
+  lib.fetch_json({ "gh", "pr", "list", "--repo", repo, "--json", fields }, { urgent = true }, function(result)
+    pulls[repo] = result
     view:refresh(repo)
-  end, { urgent = true })
+  end)
 end

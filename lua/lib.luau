@@ -1,8 +1,10 @@
 -- Helpers shared by the built-in views and actions, available as `ppm.lib`.
--- Your init.luau can use or replace any of them.
+-- Your init.luau can use or replace any of them. Those that work on one view
+-- are defined with it; `Lib` in ppm.d.luau lists them all.
 
-local lib = {}
-ppm.lib = lib
+-- Filled in below and by the files loaded after this one.
+ppm.lib = {} :: any
+local lib = ppm.lib
 
 function lib.tilde(path)
   local home = ppm.home
@@ -46,14 +48,16 @@ end
 
 -- Parse `status --porcelain=v2 --branch --show-stash -z`.
 function lib.parse_status(raw)
-  local status = { head = "", ahead = 0, behind = 0, stashes = 0, changes = {} }
+  local status: Status = { head = "", ahead = 0, behind = 0, stashes = 0, changes = {} }
   local records = string.split(raw, "\0")
   local i = 1
   while i <= #records do
-    local kind, rest = records[i]:match("^(%S+) (.*)$")
+    local kind, matched = records[i]:match("^(%S+) (.*)$")
+    local rest = matched or ""
     i += 1
     if kind == "#" then
-      local key, value = rest:match("^(%S+) (.*)$")
+      local key, text = rest:match("^(%S+) (.*)$")
+      local value = text or ""
       if key == "branch.head" then
         status.head = value
       elseif key == "branch.upstream" then
@@ -69,12 +73,12 @@ function lib.parse_status(raw)
     elseif kind == "1" or kind == "2" or kind == "u" then
       -- Skip the fields in front of the path, which may itself contain spaces.
       local skip = if kind == "1" then 7 elseif kind == "2" then 8 else 9
-      local code = rest:match("^(%S+)")
+      local code = rest:match("^(%S+)") or ""
       local path = rest
       for _ = 1, skip do
         path = path:match("^%S+ (.*)$") or ""
       end
-      local change = { code = (code:gsub("%.", " ")), path = path }
+      local change: Change = { code = (code:gsub("%.", " ")), path = path }
       -- Renames carry the original path as an extra record.
       if kind == "2" then
         change.orig = records[i]
@@ -138,7 +142,7 @@ function lib.status(dir, options, done)
 end
 
 function lib.summary(status)
-  local spans = { { text = " " .. status.head, dim = true } }
+  local spans: { Span } = { { text = " " .. status.head, dim = true } }
   if #status.changes > 0 then
     table.insert(spans, { text = " ●" .. #status.changes, fg = "yellow" })
   end
@@ -163,13 +167,13 @@ function lib.slug_from_url(url)
   if not host or not host:find("github") then
     return nil
   end
-  local owner, name = path:match("^([^/]+)/([^/]+)$")
-  return owner and (owner .. "/" .. name):lower()
+  local owner, name = (path or ""):match("^([^/]+)/([^/]+)$")
+  return if owner and name then (owner .. "/" .. name):lower() else nil
 end
 
 -- Every git work tree below repos_root, and those of each `owner/name`.
 lib.clones = { paths = {}, by_slug = {} }
-local scanning = nil
+local scanning: { () -> () }? = nil
 
 -- Find clones by their `origin` remote, so there is nothing to register.
 function lib.scan(done)
@@ -191,7 +195,7 @@ function lib.scan(done)
       end
     end
     lib.clones = { paths = paths, by_slug = by_slug }
-    local callbacks = scanning
+    local callbacks: { () -> () } = scanning or {}
     scanning = nil
     for _, callback in callbacks do
       callback()
@@ -257,6 +261,8 @@ function lib.repo_fields(item, repo)
   return item
 end
 
+-- Text ----------------------------------------------------------------------------
+
 -- Lines of `text`, for a section.
 function lib.lines(text)
   return string.split((text:gsub("\r", "")), "\n")
@@ -265,6 +271,26 @@ end
 -- One line of an error message.
 function lib.oneline(text)
   return (text:gsub("%s+", " "))
+end
+
+-- Run `argv` in the background and hand `done` its parsed output or its error.
+function lib.fetch_json(argv, options, done)
+  ppm.spawn(argv, function(ok, out, err)
+    done(if ok then { data = ppm.json(out) } else { error = lib.oneline(err) })
+  end, options)
+end
+
+-- A key binding that copies the first of these fields the selection has.
+function lib.copy(...)
+  local fields = { ... }
+  return function(ctx)
+    for _, field in fields do
+      if ctx and ctx[field] then
+        ppm.copy(tostring(ctx[field]))
+        return
+      end
+    end
+  end
 end
 
 -- Files ---------------------------------------------------------------------------
