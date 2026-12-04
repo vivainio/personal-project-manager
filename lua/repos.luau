@@ -121,7 +121,7 @@ end
 local function pull_section(item)
   local state = pulls[item.repo]
   if state == nil then
-    return { title = "pull requests", lines = { { text = "tab: show open pull requests", dim = true } } }
+    return { title = "pull requests", lines = { { text = "enter: show open pull requests", dim = true } } }
   elseif state == "loading" then
     return { title = "pull requests", lines = { "loading…" } }
   elseif state.error then
@@ -198,11 +198,7 @@ view = ppm.view("repos", {
   end,
   detail = detail,
   open = function(item)
-    if item.cloned then
-      lib.open_dir(item.dir)
-    else
-      ppm.command("actions")
-    end
+    lib.show_pulls(item)
     return true
   end,
 })

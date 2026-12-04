@@ -39,13 +39,13 @@ about the selected item. Click a tab, press `f1`-`f3`, or `^g` to cycle.
 | --- | --- | --- |
 | `dirs` | zoxide directories, pins and clones | status, branches, changed files |
 | `repos` | your GitHub repositories, and where they are cloned | about, pull requests |
-| `prs` | open pull requests in your repositories and your orgs' | about, checks, description |
+| `prs` | open pull requests you created, in any repository | about, checks, description |
 
 `repos` and `prs` use `gh`; this takes over the browsing parts of the Python
 [personal-project-manager](https://github.com/vivainio/personal-project-manager).
 
-* In `repos`, `enter` shows the local clone in `dirs`, or offers to clone. `tab` loads the open
-  pull requests, and again moves into them. `^f` shows forks.
+* In `repos`, `enter` or `tab` loads the open pull requests, and again moves into them. `space`
+  offers to show the local clone in `dirs`, or to clone. `^f` shows forks.
 * In `repos` and `prs`, type `@name` to narrow to a project.
 * Clones are found by their `origin` remote, up to three levels below `repos_root`, so there is
   nothing to register. `repos_root`, `orgs` and `projects` are set with `ppm.setup`.
@@ -53,10 +53,11 @@ about the selected item. Click a tab, press `f1`-`f3`, or `^g` to cycle.
 
 ## Finding files
 
-`^f` on a directory (or `f` in its action menu) fuzzy-searches the files below it, best match first.
-`enter` opens the file in `$VISUAL` or `$EDITOR`; `space` shows what else can be done with it, and
-`esc` closes. In a repository ignored files are left out; elsewhere hidden files and `node_modules`
-are. The entries of a file (also for changed files) are the actions with `on = "file"`.
+`enter` or `^f` on a directory (or `s` in its action menu) fuzzy-searches the files below it, best
+match first. `enter` shows the file with [bat](https://github.com/sharkdp/bat); `space` shows what
+else can be done with it, such as editing it in `$VISUAL` or `$EDITOR`, and `esc` closes. In a
+repository ignored files are left out; elsewhere hidden files and `node_modules` are. The entries of
+a file (also for changed files) are the actions with `on = "file"`.
 
 ## Pins
 
@@ -68,15 +69,14 @@ workspace. While filtering, matching pins still come first. Unpin and pin again 
 
 | Where | Keys |
 | --- | --- |
-| lists | type to fuzzy filter, `enter` open, `tab` into the sections, `space` or `^a` actions, `esc` clear or back |
+| lists | type to fuzzy filter, `enter` open (in `dirs`, find a file), `tab` into the sections, `space` or `^a` actions, `esc` clear or back |
 | sections | `j`/`k` move, `/` filter, `a` actions, `o` cd, `r` reload, `tab` next, `esc` back, `q` quit |
 | directories | `^f` find a file below, `^t` pin |
 | branches | `enter` log, `s` switch, `y` copy name |
 | changed files | `enter` diff, `y` copy path |
 | anywhere | arrows or `^n`/`^p` move, `^g` next view, `^o` cd, `^c` quit |
 
-`^y` copies the directory (`dirs`) or URL (`repos`, `prs`), and `^r` reloads. `enter` on a directory
-that isn't a repository cds to it.
+`^y` copies the directory (`dirs`) or URL (`repos`, `prs`), and `^r` reloads.
 
 Filters use fzf syntax: `'exact`, `^prefix`, `suffix$`, `!exclude`, smart case. Results keep their
 order. Space-separated terms work in section filters and in the words given on the command line; in
@@ -108,7 +108,7 @@ ppm.view("notes", {
     ppm.spawn({ "find", ".", "-name", "*.md" }, function(_, out)
       local items = {}
       for path in out:gmatch("%./([^\n]+)") do
-        -- A "file" item gets the file actions: edit, open, copy path.
+        -- A "file" item gets the file actions: view, edit, open, copy path.
         table.insert(items, { id = path, kind = "file", file = path, cwd = root })
       end
       view:set(items)

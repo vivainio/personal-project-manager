@@ -1586,8 +1586,15 @@ mod tests {
         assert!(app.menu.is_none());
         assert_eq!(app.view().unwrap().list.filter, "p1");
 
-        // Find a file below the selected directory and edit it.
+        // Enter on a directory opens its files rather than moving to the branches.
         app.input("esc");
+        app.input("enter");
+        wait(&mut app);
+        assert!(app.picker.is_some());
+        assert!(app.view().unwrap().focus.is_none());
+        app.input("esc");
+
+        // Find a file below the selected directory and view it.
         app.input("down");
         let repo_row = app.view().unwrap().list.rows.iter();
         let position = repo_row
@@ -1607,10 +1614,10 @@ mod tests {
         let picker = app.picker.as_ref().unwrap();
         assert_eq!(picker.line(picker.matches[0]), "deep/er/needle.rs");
         app.input("enter");
-        let edit = app.pending.take().unwrap();
-        assert_eq!(edit.action.label, "edit");
-        assert_eq!(field(&edit.context, "file").unwrap(), "deep/er/needle.rs");
-        assert_eq!(Path::new(&field(&edit.context, "cwd").unwrap()), repo);
+        let view = app.pending.take().unwrap();
+        assert_eq!(view.action.label, "view with bat");
+        assert_eq!(field(&view.context, "file").unwrap(), "deep/er/needle.rs");
+        assert_eq!(Path::new(&field(&view.context, "cwd").unwrap()), repo);
         app.input("esc");
         app.input("esc");
         assert!(app.picker.is_none());

@@ -173,7 +173,7 @@ local function detail(item)
   local dir = item.dir
   if not item.is_repo_root then
     local root = lib.root(dir)
-    local line = if root then "repository: " .. lib.tilde(root) else "not a git repository (enter to cd)"
+    local line = if root then "repository: " .. lib.tilde(root) else "not a git repository (^o to cd)"
     return { { title = item.path, lines = { line } } }
   end
   local state = lib.states[dir]
@@ -219,6 +219,10 @@ view = ppm.view("dirs", {
     return item.path
   end,
   detail = detail,
+  open = function(item)
+    lib.find_file(item)
+    return true
+  end,
 })
 
 -- Switch to `dir` in this view, from anywhere.

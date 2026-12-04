@@ -281,7 +281,7 @@ function lib.find_file(ctx)
     ppm.pick({
       title = lib.tilde(dir),
       lines = lines,
-      enter = "e",
+      enter = "v",
       item = function(path)
         return { kind = "file", file = path, dir = dir, cwd = dir, root = dir, name = lib.basename(dir) }
       end,

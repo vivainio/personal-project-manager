@@ -1,4 +1,4 @@
--- The `prs` view: open pull requests in your repositories and your orgs'.
+-- The `prs` view: your open pull requests, in any repository.
 -- Type `@name` to narrow to a project.
 
 local lib = ppm.lib
@@ -28,16 +28,13 @@ local function update()
   view:set(items())
 end
 
-local function search(login)
-  local argv = { "gh", "search", "prs", "--state", "open", "--sort", "updated", "--limit", "200" }
-  local owners = { login }
-  for _, org in ppm.settings.orgs do
-    table.insert(owners, org)
+local function fetch()
+  if fetching then
+    return
   end
-  for _, owner in owners do
-    table.insert(argv, "--owner")
-    table.insert(argv, owner)
-  end
+  fetching, problem, details = true, nil, {}
+  update()
+  local argv = { "gh", "search", "prs", "--author", "@me", "--state", "open", "--sort", "updated", "--limit", "200" }
   table.insert(argv, "--json")
   table.insert(argv, "number,title,repository,author,createdAt,url,isDraft")
   ppm.spawn(argv, function(ok, out, err)
@@ -49,23 +46,6 @@ local function search(login)
       ppm.message(problem)
     end
     update()
-  end, { urgent = true })
-end
-
-local function fetch()
-  if fetching then
-    return
-  end
-  fetching, problem, details = true, nil, {}
-  update()
-  ppm.spawn({ "gh", "api", "user", "--jq", ".login" }, function(ok, out, err)
-    if ok then
-      search((out:gsub("%s+$", "")))
-    else
-      fetching, problem = false, lib.oneline(err)
-      ppm.message(problem)
-      update()
-    end
   end, { urgent = true })
 end
 

@@ -114,6 +114,15 @@ if ppm.windows then
   open = 'start "" ".\\%PPM_FILE%"'
 end
 
+ppm.action({
+  on = "file",
+  key = "v",
+  label = "view with bat",
+  run = function(ctx)
+    -- Always page, or a short file would be gone as soon as it was shown.
+    return ppm.run({ "bat", "--paging=always", "--", ctx.file })
+  end,
+})
 ppm.action({ on = "file", key = "e", label = "edit", run = edit })
 ppm.action({ on = "file", key = "o", label = "open with the default application", run = open })
 
@@ -165,6 +174,19 @@ ppm.action({
   end,
   run = function(ctx)
     ppm.lib.find_file(ctx)
+  end,
+})
+
+ppm.action({
+  on = "repo",
+  key = "d",
+  label = "show the clone in dirs",
+  inline = true,
+  when = function(ctx)
+    return ctx.cloned == true
+  end,
+  run = function(ctx)
+    ppm.lib.open_dir(ctx.dir)
   end,
 })
 

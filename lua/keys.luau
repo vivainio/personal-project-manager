@@ -42,7 +42,7 @@ for n = 1, 9 do
   bind("dirs", tostring(n), lib.pin_menu(n), n == 1 and { help = "1-9 pin menu" } or nil)
 end
 
-bind("repos", "tab", lib.show_pulls, { button = "PRs", help = "tab PRs" })
+bind("repos", "tab", lib.show_pulls, { button = "PRs", help = "enter/tab PRs" })
 bind("repos", "ctrl-f", lib.toggle_forks, { button = "forks", help = "^f forks" })
 bind("repos", "ctrl-r", "reload", { button = "refresh" })
 bind("repos", "ctrl-y", lib.copy("url"), { button = "copy URL" })
@@ -101,7 +101,7 @@ bind("section_filter", "esc", "back", { button = "cancel", help = "esc cancel" }
 bind("section_filter", "ctrl-u", "clear_filter", { help = "^u clear" })
 
 -- File picker: type to search. --------------------------------------------------
-bind("picker", "enter", "confirm", { help = "enter edit" })
+bind("picker", "enter", "confirm", { help = "enter view" })
 bind("picker", "doubleclick", "confirm")
 bind("picker", "space", "actions", { button = "actions", help = "space actions" })
 bind("picker", "ctrl-a", "actions")
