@@ -9,8 +9,8 @@ mod ui;
 mod view;
 mod zoxide;
 
-use std::io::{Stderr, Write as _, stderr};
-use std::path::PathBuf;
+use std::io::{BufRead, IsTerminal as _, Stderr, Write, stderr, stdin};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -33,6 +33,7 @@ use crate::script::{Host, Script};
 
 const USAGE: &str =
     "usage: ppm [--db PATH] [--view NAME] [--lua-dir PATH] [--init-config] [--print-defaults] [FILTER...]
+       ppm --set-lua-dir PATH | --unset-lua-dir
 
 Browse zoxide directories and their git state (view `dirs`), your GitHub
 repositories (`repos`) and pull requests (`prs`); Ctrl-G switches. Ctrl-A opens
@@ -41,9 +42,63 @@ the action menu. Views, actions and keys are scripted in
 plugins/*.luau beside it. The directory
 chosen with Ctrl-O (or `o`) is printed to stdout.
 Use --lua-dir PATH to load the built-in scripts from disk, e.g. --lua-dir ./lua.
+--set-lua-dir PATH remembers it for later runs, until --unset-lua-dir.
 
 Shell function to cd into it:
   p() { local d; d=\"$(ppm \"$@\")\" && [ -n \"$d\" ] && cd -- \"$d\"; }";
+
+/// Where `--set-lua-dir` is remembered in our database.
+const LUA_DIR_KEY: &str = "ppm.lua_dir";
+
+/// Remember the directory to load the built-in scripts from; `None` forgets it.
+fn remember_lua_dir(dir: Option<&Path>) -> Result<()> {
+    let dir = dir.map(script::check_lua_dir).transpose()?;
+    let value = dir
+        .as_deref()
+        .map(|d| d.to_str().context("path is not valid UTF-8"))
+        .transpose()?;
+    let path = db::default_path().context("no place for a database")?;
+    Db::open(&path)?.set(LUA_DIR_KEY, value, zoxide::now())?;
+    match value {
+        Some(dir) => println!("built-in scripts will be loaded from {dir}"),
+        None => println!("built-in scripts will be the ones compiled into ppm"),
+    }
+    Ok(())
+}
+
+/// The remembered directory has lost its scripts: ask where they are now.
+/// `None` means an empty answer, to stop using one.
+fn ask_lua_dir(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    mut problem: anyhow::Error,
+) -> Result<Option<PathBuf>> {
+    loop {
+        writeln!(output, "{problem}")?;
+        write!(
+            output,
+            "new lua directory (enter to use the built-in scripts): "
+        )?;
+        output.flush()?;
+        let mut line = String::new();
+        if input.read_line(&mut line)? == 0 {
+            bail!("no lua directory given");
+        }
+        let answer = line.trim();
+        if answer.is_empty() {
+            return Ok(None);
+        }
+        // There is no shell here to expand `~`.
+        let path = match (answer.strip_prefix("~/"), std::env::home_dir()) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => answer.into(),
+        };
+        match script::check_lua_dir(&path) {
+            Ok(dir) => return Ok(Some(dir)),
+            Err(e) => problem = e,
+        }
+    }
+}
 
 type Tui = Terminal<CrosstermBackend<Stderr>>;
 
@@ -85,6 +140,11 @@ fn main() -> Result<()> {
             Some("--lua-dir") => {
                 lua_dir = Some(args.next().context("--lua-dir needs a path")?.into())
             }
+            Some("--set-lua-dir") => {
+                let dir = PathBuf::from(args.next().context("--set-lua-dir needs a path")?);
+                return remember_lua_dir(Some(&dir));
+            }
+            Some("--unset-lua-dir") => return remember_lua_dir(None),
             Some(s) if s.starts_with('-') => bail!("unknown option {s}\n\n{USAGE}"),
             _ => terms.push(arg.to_string_lossy().into_owned()),
         }
@@ -115,7 +175,34 @@ fn main() -> Result<()> {
         store: store.clone(),
         dirs,
     };
-    let script = Script::load(host, config.as_deref(), lua_dir.as_deref())?;
+    // --lua-dir wins over the remembered directory, for this run only.
+    let mut remembered = match lua_dir {
+        Some(_) => None,
+        None => store.get(LUA_DIR_KEY)?.map(|(dir, _)| PathBuf::from(dir)),
+    };
+    // Without someone to ask, loading fails and says how to forget it.
+    if let Some(Err(problem)) = remembered.as_deref().map(script::check_lua_dir)
+        && stdin().is_terminal()
+    {
+        // stderr, because stdout is for the chosen directory.
+        remembered = ask_lua_dir(&mut stdin().lock(), &mut stderr(), problem)?;
+        let value = remembered.as_deref().and_then(Path::to_str);
+        store.set(LUA_DIR_KEY, value, zoxide::now())?;
+    }
+    let mut script = Script::load(
+        host,
+        config.as_deref(),
+        lua_dir.or(remembered.clone()).as_deref(),
+    );
+    if let Some(dir) = remembered {
+        script = script.with_context(|| {
+            format!(
+                "loading scripts with {} set by --set-lua-dir; --unset-lua-dir forgets it",
+                dir.display()
+            )
+        });
+    }
+    let script = script?;
     // Earlier formats, which would otherwise be ignored without a word.
     let obsolete = config.and_then(|dir| {
         // config.yaml is from ppm 0.1, which was written in Python.
@@ -254,4 +341,25 @@ fn run(terminal: &mut Tui, app: &mut App) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asks_until_the_directory_has_the_scripts() {
+        let good = Path::new(env!("CARGO_MANIFEST_DIR")).join("lua");
+        let ask = |input: String| {
+            let mut output = Vec::new();
+            let answer = ask_lua_dir(&mut input.as_bytes(), &mut output, anyhow::anyhow!("gone"));
+            (answer, String::from_utf8(output).unwrap())
+        };
+        let (answer, output) = ask(format!("/no/such/dir\n{}\n", good.display()));
+        assert_eq!(answer.unwrap(), Some(good));
+        assert!(output.starts_with("gone\n"), "{output}");
+        assert!(output.contains("no such script"), "{output}");
+        assert_eq!(ask("\n".into()).0.unwrap(), None);
+        assert!(ask(String::new()).0.is_err());
+    }
 }

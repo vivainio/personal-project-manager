@@ -28,7 +28,11 @@ Or in PowerShell:
 function p { $d = ppm @args; if ($d) { Set-Location $d } }
 ```
 
-`ppm [--db PATH] [--view NAME] [--init-config] [--print-defaults] [FILTER...]`
+`ppm [--db PATH] [--view NAME] [--lua-dir PATH] [--init-config] [--print-defaults] [FILTER...]`
+
+`--lua-dir PATH` loads the built-in scripts from disk, such as the [`lua/`](lua) directory of a
+checkout. `ppm --set-lua-dir PATH` remembers that for all later runs, and `ppm --unset-lua-dir` goes
+back to the scripts compiled into ppm. If the remembered directory disappears, ppm asks for it again.
 
 ## Views
 

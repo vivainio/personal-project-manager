@@ -39,6 +39,15 @@ pub const DEFAULTS: [(&str, &str); 7] = [
     ("jobs.luau", include_str!("../lua/jobs.luau")),
     ("keys.luau", include_str!("../lua/keys.luau")),
 ];
+/// The absolute form of `dir`, if it has every built-in script.
+pub fn check_lua_dir(dir: &Path) -> Result<PathBuf> {
+    let dir = std::path::absolute(dir)?;
+    for (name, _) in std::iter::once(HERDR_MODULE).chain(DEFAULTS) {
+        let path = dir.join(name);
+        anyhow::ensure!(path.is_file(), "no such script: {}", path.display());
+    }
+    Ok(dir)
+}
 /// Written by `--init-config`.
 pub const TEMPLATE: &str = include_str!("../lua/init.luau");
 
