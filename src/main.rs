@@ -7,11 +7,12 @@ mod keys;
 mod lua_tests;
 mod mouse;
 mod script;
+mod sessions;
 mod ui;
 mod view;
 mod zoxide;
 
-use std::io::{BufRead, IsTerminal as _, Stderr, Write, stderr, stdin};
+use std::io::{BufRead, IsTerminal as _, Stderr, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -38,7 +39,8 @@ const USAGE: &str =
        ppm --set-lua-dir PATH | --unset-lua-dir
 
 Browse zoxide directories and their git state (view `dirs`), your GitHub
-repositories (`repos`) and pull requests (`prs`); Ctrl-G switches. Ctrl-A opens
+repositories (`repos`), pull requests (`prs`) and old Claude Code and Codex
+sessions (`sessions`); Ctrl-G switches. Ctrl-A opens
 the action menu. Views, actions and keys are scripted in
 ~/.config/ppm/init.luau (--init-config writes a starter file) and
 plugins/*.luau beside it. The directory
@@ -102,6 +104,11 @@ fn ask_lua_dir(
     }
 }
 
+fn print_json(value: &impl serde::Serialize) -> Result<()> {
+    serde_json::to_writer(stdout().lock(), value)?;
+    Ok(())
+}
+
 type Tui = Terminal<CrosstermBackend<Stderr>>;
 
 fn main() -> Result<()> {
@@ -118,6 +125,18 @@ fn main() -> Result<()> {
             }
             Some("--version" | "-V") => {
                 println!("ppm {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            // What the `sessions` view runs in the background.
+            Some("--sessions") => return print_json(&sessions::list()?),
+            Some(option @ ("--session" | "--transcript")) => {
+                let tool = args.next().context("which tool?")?;
+                let tool = sessions::Tool::parse(&tool.to_string_lossy())?;
+                let path = PathBuf::from(args.next().context("which file?")?);
+                if option == "--session" {
+                    return print_json(&sessions::detail(tool, &path)?);
+                }
+                stdout().write_all(sessions::transcript(tool, &path)?.as_bytes())?;
                 return Ok(());
             }
             Some("--print-defaults") => {

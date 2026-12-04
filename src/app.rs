@@ -460,8 +460,17 @@ impl App {
         match event {
             Event::Set(view) => self.set_items(&view),
             Event::Refresh(view, id) => self.refresh_rows(&view, id.as_deref()),
-            Event::Show(view) => match self.view_index(&view) {
-                Some(index) => self.show(index),
+            Event::Show(view, filter) => match self.view_index(&view) {
+                Some(index) => {
+                    if let Some(filter) = filter {
+                        let view = &mut self.views[index];
+                        view.focus = None;
+                        view.list.filter = filter;
+                        view.list.apply_filter(&self.fuzzy);
+                        view.stale = true;
+                    }
+                    self.show(index);
+                }
                 None => self.message = Some(format!("no view named {view}")),
             },
             Event::Select(view, id) => {

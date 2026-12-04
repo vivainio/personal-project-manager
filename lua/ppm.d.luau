@@ -99,6 +99,30 @@ export type GhPr = {
 }
 export type GhCheck = { conclusion: string?, state: string?, status: string?, name: string?, context: string? }
 
+-- Claude Code and Codex sessions ------------------------------------------------
+
+-- A session as `ppm --sessions` reports it.
+export type Session = {
+  tool: "claude" | "codex",
+  id: string,
+  path: string,
+  dir: string,
+  branch: string?,
+  title: string,
+  updated: number,
+}
+export type SessionItem = {
+  id: string,
+  kind: "session",
+  tool: "claude" | "codex",
+  file: string,
+  dir: string,
+  name: string,
+  title: string,
+  info: Session,
+}
+export type SessionDetail = { first: string?, prompts: { string }?, reply: string? }
+
 -- Git ---------------------------------------------------------------------------
 
 export type Change = { code: string, path: string, orig: string? }
@@ -196,6 +220,8 @@ export type Lib = {
   -- repos.luau
   toggle_forks: () -> (),
   show_pulls: (ctx: { repo: string? }?) -> (),
+  -- sessions.luau
+  show_sessions: (dir: string) -> (),
   -- jobs.luau
   pull: (ctx: { root: string }) -> (),
 }
@@ -206,6 +232,8 @@ declare ppm: {
   settings: Settings,
   home: string?,
   windows: boolean,
+  -- The running ppm program.
+  exe: string,
 
   setup: (spec: { repos_root: string?, orgs: { string }?, projects: { [string]: { string } }? }) -> (),
   action: (spec: ActionSpec) -> (),
@@ -215,7 +243,7 @@ declare ppm: {
   bind: (modes: string | { string }, key: string, target: any, options: (BindOptions | false)?) -> (),
 
   view: (name: string, spec: ViewSpec) -> View,
-  show: (view: string) -> (),
+  show: (view: string, filter: string?) -> (),
   select: (view: string, id: string) -> (),
   filter: () -> string,
 

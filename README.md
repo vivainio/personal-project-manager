@@ -1,7 +1,7 @@
 # ppm
 
 Terminal browser for your [zoxide](https://github.com/ajeetdsouza/zoxide) directories and their
-git state, your GitHub repositories and your pull requests. Reads the zoxide database directly
+git state, your GitHub repositories, your pull requests and your old AI sessions. Reads the zoxide database directly
 (`db.txt`, or the older `db.zo`) and never writes it. It is a small windowing core in Rust; what it
 shows and does is scripted in [Luau](https://luau.org).
 
@@ -37,13 +37,14 @@ back to the scripts compiled into ppm. If the remembered directory disappears, p
 ## Views
 
 Every screen has the same layout: tabs, a filterable list on the left, and on the right sections
-about the selected item. Click a tab, press `f1`-`f3`, or `^g` to cycle.
+about the selected item. Click a tab, press `f1`-`f4`, or `^g` to cycle.
 
 | View | List | Sections |
 | --- | --- | --- |
 | `dirs` | zoxide directories, pins and clones | status, branches, changed files |
 | `repos` | your GitHub repositories, and where they are cloned | about, pull requests |
 | `prs` | open pull requests you created, in any repository | about, checks, description |
+| `sessions` | Claude Code and Codex sessions, latest first | session, prompts, last reply |
 
 `repos` and `prs` use `gh`; this takes over the browsing parts of the Python
 [personal-project-manager](https://github.com/vivainio/personal-project-manager).
@@ -54,6 +55,17 @@ about the selected item. Click a tab, press `f1`-`f3`, or `^g` to cycle.
 * Clones are found by their `origin` remote, up to three levels below `repos_root`, so there is
   nothing to register. `repos_root`, `orgs` and `projects` are set with `ppm.setup`.
 * The repository list is cached and refreshed when older than a day, or with `^r`.
+
+## AI sessions
+
+`sessions` lists what Claude Code and Codex have saved in `~/.claude` and `~/.codex` (or
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). `enter` offers to resume a session in its directory, here or
+in a Herdr tab, view its transcript, show the directory or copy the id. `a` in the menu of a
+directory lists the sessions there and below. Subagents are left out.
+
+Transcripts get large, so only the start and end of each file are read: of a long session you see
+the first prompt and the latest ones. Viewing the transcript reads all of it. Claude Code deletes
+old transcripts; its `cleanupPeriodDays` setting says after how long.
 
 ## Finding files
 
@@ -165,7 +177,7 @@ Declaring a group that already exists adds to it, replacing entries with the sam
 | `ppm.provider(on, function(ctx) return {entries} end)` | entries computed when the menu opens |
 | `ppm.remove(on, key)`, `ppm.clear(on?)` | drop entries |
 
-`on` is the item's `kind`: `"dir"`, `"branch"`, `"file"`, `"repo"`, `"pr"`, or one of your own.
+`on` is the item's `kind`: `"dir"`, `"branch"`, `"file"`, `"repo"`, `"pr"`, `"session"`, or one of your own.
 `key` is optional. `run` is a `sh` command or a function; returning `false` or raising an error
 counts as failure. `when(ctx)` decides whether to show it. `pause` waits for enter; `quit` leaves
 ppm on success. `inline` runs a function with the screen still up, for entries that only drive ppm.
@@ -220,9 +232,9 @@ refresh when they finish.
 | `ppm.pins()`, `ppm.toggle_pin(path)` | pins |
 | `ppm.get(key)`, `ppm.set(key, value)` | strings kept across runs; `nil` deletes |
 | `ppm.find_repos(root, depth?)`, `ppm.walk(dir, limit?)`, `ppm.exists(path)`, `ppm.is_dir(path)`, `ppm.expand(path)` | files |
-| `ppm.windows`, `ppm.getenv(name)` | the system |
+| `ppm.windows`, `ppm.exe`, `ppm.getenv(name)` | the system |
 | `ppm.now()`, `ppm.parse_time(iso8601)` | seconds since 1970 |
-| `ppm.show(view)`, `ppm.select(view, id)`, `ppm.filter()` | move around |
+| `ppm.show(view, filter?)`, `ppm.select(view, id)`, `ppm.filter()` | move around |
 | `ppm.pick{title=, lines=, item=function(line), enter=}` | fuzzy-pick a line; its item gets the actions of its `kind`, and `enter` runs the entry with those keys |
 | `ppm.copy(text)` | copy to the clipboard and briefly show the copied text |
 | `ppm.flash(text)`, `ppm.message(text)`, `ppm.pager(title, text, {diff=})` | temporary footer flash, status line, full screen |
@@ -238,7 +250,7 @@ discovery, ages, path shortening.
 ppm.bind(mode, key, target, options)
 ```
 
-* `mode` is one or a list of: a view (`dirs`, `repos`, `prs`, `jobs`) for its list; `view.section`
+* `mode` is one or a list of: a view (`dirs`, `repos`, `prs`, `sessions`, `jobs`) for its list; `view.section`
   (`dirs.branches`, `dirs.changes`, `repos.pulls`); `list` or `sections` for all of either;
   `global` for both; `picker`, `pager`, `menu`, `menu_filter`, `section_filter`. The narrowest wins.
 * `key` is a character, `enter`, `esc`, `tab`, `shift-tab`, `space`, arrows, `pageup`, `pagedown`,

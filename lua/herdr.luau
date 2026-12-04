@@ -133,6 +133,16 @@ local function claude_in_background(ctx: DirContext, task: string): boolean
   return run(if id then "tab.new" else "space.new", table.unpack(args))
 end
 
+-- Start `argv` in a new tab of the directory's space, or else in a new space.
+local function open(dir: string, name: string, argv: { string }): boolean
+  local ok, id = pcall(space_for, dir)
+  local args = { "--name", name, "--folder", dir, "--argv", ppm.to_json(argv) }
+  if ok and id then
+    return run("tab.new", "--space", id, table.unpack(args))
+  end
+  return run("space.new", table.unpack(args))
+end
+
 local function open_lazygit(ctx: { dir: string }): boolean
   local ok, space = pcall(workspace_for, ctx.dir)
   if not ok or not space then
@@ -282,4 +292,5 @@ return {
   on_workspaces_changed = on_workspaces_changed,
   cached_space_for = cached_space_for,
   open_lazygit = open_lazygit,
+  open = open,
 }

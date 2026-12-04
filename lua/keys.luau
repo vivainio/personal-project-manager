@@ -1,7 +1,7 @@
 -- Key bindings: ppm.bind(mode or modes, key, command | function | "entry:<key>" | false, options)
 --
 -- Modes, narrowest first:
---   "<view>"            the list of a view: dirs, repos, prs, jobs
+--   "<view>"            the list of a view: dirs, repos, prs, sessions, jobs
 --   "<view>.<section>"  a section of its detail pane, e.g. dirs.branches
 --   "list", "sections"  every list, every section
 --   "global"            both of the above
@@ -22,7 +22,8 @@ bind("global", "ctrl-j", "down")
 bind("global", "f1", "view:dirs")
 bind("global", "f2", "view:repos")
 bind("global", "f3", "view:prs")
-bind("global", "f4", "view:jobs")
+bind("global", "f4", "view:sessions")
+bind("global", "f5", "view:jobs")
 
 -- Lists: other characters type into the filter. --------------------------------
 bind("list", "ctrl-a", "actions", { button = "actions" })
@@ -51,6 +52,10 @@ bind("repos", "doubleclick", "open")
 bind("prs", "ctrl-r", "reload", { button = "refresh" })
 bind("prs", "ctrl-y", lib.copy("url"), { button = "copy URL" })
 bind("prs", "doubleclick", "actions")
+
+bind("sessions", "ctrl-r", "reload", { button = "refresh" })
+bind("sessions", "ctrl-y", lib.copy("id"), { button = "copy id" })
+bind("sessions", "doubleclick", "actions")
 
 bind("list", "ctrl-r", "reload")
 bind("list", "ctrl-o", "cd", { button = "cd" })

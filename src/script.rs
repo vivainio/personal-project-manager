@@ -30,12 +30,13 @@ use crate::zoxide::{self, Dir};
 pub const HERDR_MODULE: (&str, &str) = ("herdr.luau", include_str!("../lua/herdr.luau"));
 
 /// The built-in scripts, in load order.
-pub const DEFAULTS: [(&str, &str); 7] = [
+pub const DEFAULTS: [(&str, &str); 8] = [
     ("lib.luau", include_str!("../lua/lib.luau")),
     ("actions.luau", include_str!("../lua/actions.luau")),
     ("dirs.luau", include_str!("../lua/dirs.luau")),
     ("repos.luau", include_str!("../lua/repos.luau")),
     ("prs.luau", include_str!("../lua/prs.luau")),
+    ("sessions.luau", include_str!("../lua/sessions.luau")),
     ("jobs.luau", include_str!("../lua/jobs.luau")),
     ("keys.luau", include_str!("../lua/keys.luau")),
 ];
@@ -210,7 +211,8 @@ pub enum Event {
     Set(String),
     /// One item (or all) needs its row and detail rebuilt.
     Refresh(String, Option<String>),
-    Show(String),
+    /// A view, and what to put in its filter.
+    Show(String, Option<String>),
     Select(String, String),
     Message(String),
     Flash(String),
@@ -716,6 +718,8 @@ impl Script {
         api.set("settings", &settings)?;
         api.set("home", env::home_dir().map(|home| slashed(&home)))?;
         api.set("windows", cfg!(windows))?;
+        let exe = env::current_exe().ok().map(|exe| slashed(&exe));
+        api.set("exe", exe.unwrap_or_else(|| "ppm".into()))?;
 
         macro_rules! function {
             ($name:literal, |$lua:ident, $shared:ident, $args:tt : $ty:ty| $body:block) => {{
@@ -902,8 +906,8 @@ impl Script {
                 })?,
             )?;
         }
-        function!("show", |_lua, shared, view: String| {
-            push(shared, Event::Show(view));
+        function!("show", |_lua, shared, args: (String, Option<String>)| {
+            push(shared, Event::Show(args.0, args.1));
             Ok(())
         });
         function!("select", |_lua, shared, args: (String, String)| {
@@ -1419,9 +1423,9 @@ pub mod tests {
     #[test]
     fn built_ins_register_views_and_menus() {
         let script = script();
-        assert_eq!(script.views(), ["dirs", "repos", "prs", "jobs"]);
+        assert_eq!(script.views(), ["dirs", "repos", "prs", "sessions", "jobs"]);
         // `git pull` is hidden outside a repository.
-        assert_eq!(keys(&script, "dir", &item(&script, &[])), "wgcfs");
+        assert_eq!(keys(&script, "dir", &item(&script, &[])), "wgcfsa");
         assert_eq!(keys(&script, "branch", &item(&script, &[])), "scl");
         assert_eq!(keys(&script, "repo", &item(&script, &[])), "cswp");
         script.exec(TEMPLATE, "init.luau").unwrap();
@@ -1641,7 +1645,9 @@ pub mod tests {
         let script = Script::load(host, Some(&dir), None).unwrap();
         assert_eq!(
             script.views(),
-            ["dirs", "repos", "prs", "jobs", "first", "second"]
+            [
+                "dirs", "repos", "prs", "sessions", "jobs", "first", "second"
+            ]
         );
         let order = store.get("user:order").unwrap().unwrap().0;
         assert_eq!(order, "first second init");
