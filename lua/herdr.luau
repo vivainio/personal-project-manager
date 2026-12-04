@@ -79,13 +79,13 @@ local function program_args(program: string, name: string, dir: string): { strin
   return { "--name", name, "--folder", dir, "--argv", ppm.to_json({ program }) }
 end
 
-local function claude_args(ctx: Place): { string }
-  return program_args("claude", ctx.name, ctx.dir)
+-- `action` is "space.new" or "tab.new".
+local function launch_agent(ctx: Place, action: string, agent: string): boolean
+  return run(action, table.unpack(program_args(agent, ctx.name, ctx.dir)))
 end
 
--- `action` is "space.new" or "tab.new".
 local function claude(ctx: Place, action: string): boolean
-  return run(action, table.unpack(claude_args(ctx)))
+  return launch_agent(ctx, action, "claude")
 end
 
 -- A workspace switch can match its name even when its saved folder differs.
@@ -117,9 +117,9 @@ local function space_for(dir: string, name: string?): string?
 end
 
 -- In a new tab of the directory's space, or else in a new space.
-local function claude_in_background(ctx: DirContext, task: string): boolean
+local function agent_in_background(ctx: DirContext, task: string, agent: string): boolean
   local id = space_for(ctx.dir)
-  local args = claude_args(ctx)
+  local args = program_args(agent, ctx.name, ctx.dir)
   if id then
     table.insert(args, 1, id)
     table.insert(args, 1, "--space")
@@ -238,7 +238,7 @@ end
 local function select_space(ctx: DirContext, id: string?, from_cache: boolean)
   local argv = if id
     then command("space.select", cached_spaces, "--id", id)
-    else command("space.new", cached_spaces, table.unpack(claude_args(ctx)))
+    else command("space.new", cached_spaces, table.unpack(program_args("claude", ctx.name, ctx.dir)))
   if not argv then
     return end_switch()
   end
@@ -285,7 +285,11 @@ end
 return {
   run = run,
   claude = claude,
-  claude_in_background = claude_in_background,
+  launch_agent = launch_agent,
+  agent_in_background = agent_in_background,
+  claude_in_background = function(ctx: DirContext, task: string): boolean
+    return agent_in_background(ctx, task, "claude")
+  end,
   space_for = space_for,
   switch_workspace = switch_workspace,
   refresh_workspaces = refresh_workspaces,

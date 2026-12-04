@@ -29,26 +29,36 @@ ppm.action({
   run = herdr.open_lazygit,
 })
 
-local claude_entries: { ActionSpec } = {
-  { key = "c", label = "in a new space", run = claude_space },
-  {
-    key = "t",
-    label = "in a new tab of the current space",
-    run = function(ctx: DirContext)
-      return herdr.claude(ctx, "tab.new")
-    end,
-  },
-  {
-    key = "b",
-    label = "in the background, with an optional task",
-    run = function(ctx: DirContext)
-      local task = ppm.prompt("task (enter for none): ")
-      return if task then herdr.claude_in_background(ctx, task) else nil
-    end,
-  },
-  { key = "h", label = "here, in this terminal", run = "claude" },
-}
-ppm.action({ on = "dir", key = "c", label = "claude", actions = claude_entries })
+local function agent_entries(key: string, agent: string): { ActionSpec }
+  return {
+    {
+      key = key,
+      label = "in a new space",
+      run = function(ctx: DirContext): boolean
+        return herdr.launch_agent(ctx, "space.new", agent)
+      end,
+    },
+    {
+      key = "t",
+      label = "in a new tab of the current space",
+      run = function(ctx: DirContext): boolean
+        return herdr.launch_agent(ctx, "tab.new", agent)
+      end,
+    },
+    {
+      key = "b",
+      label = "in the background, with an optional task",
+      run = function(ctx: DirContext): boolean?
+        local task = ppm.prompt("task (enter for none): ")
+        return if task then herdr.agent_in_background(ctx, task, agent) else nil
+      end,
+    },
+    { key = "h", label = "here, in this terminal", run = agent },
+  }
+end
+
+ppm.action({ on = "dir", key = "c", label = "claude", actions = agent_entries("c", "claude") })
+ppm.action({ on = "dir", key = "x", label = "codex", actions = agent_entries("x", "codex") })
 
 ppm.action({
   on = "dir",
