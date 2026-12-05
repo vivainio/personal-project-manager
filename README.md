@@ -5,6 +5,9 @@ git state, your GitHub repositories, your pull requests and your old AI sessions
 (`db.txt`, or the older `db.zo`) and never writes it. It is a small windowing core in Rust; what it
 shows and does is scripted in [Luau](https://luau.org).
 
+**[The ppm book](https://vivainio.github.io/personal-project-manager/)** has the full guide, including how to
+write views of your own.
+
 ppm keeps its own state in `~/.local/share/ppm/ppm.db` (SQLite): pins, the directories you act on
 or cd to (added to zoxide's ranking, and enough to be useful without zoxide), the GitHub list
 cache and values scripts store with `ppm.set`.
@@ -141,7 +144,7 @@ ppm.view("notes", {
     return true
   end,
 })
-ppm.bind("global", "f4", "view:notes")
+ppm.bind("global", "f6", "view:notes")
 ```
 
 Command strings (`run = "..."`, `ppm.sh`) go to `sh`, or to `cmd` on Windows, where the variables

@@ -1661,6 +1661,17 @@ pub mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The plugins the documentation shows.
+    #[test]
+    fn example_plugins_load() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+        let script = Script::load(host(), Some(&dir), None).unwrap();
+        let views = script.views();
+        for name in ["commits", "issues", "notes"] {
+            assert!(views.iter().any(|v| v == name), "{views:?}");
+        }
+    }
+
     #[test]
     fn walks_a_tree_without_hidden_files() {
         let dir = env::temp_dir().join(format!("ppm-walk-{}", std::process::id()));

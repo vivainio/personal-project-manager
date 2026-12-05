@@ -20,8 +20,13 @@ with `src/script.rs`. Check them with [luau-lsp](https://github.com/JohnnyMorgan
 
 ```bash
 luau-lsp analyze --definitions=@ppm=lua/ppm.d.luau --base-luaurc=lua/.luaurc \
-  $(ls lua/*.luau lua/tests/*.luau | grep -v '\.d\.luau')
+  $(ls lua/*.luau lua/tests/*.luau examples/plugins/*.luau | grep -v '\.d\.luau')
 ```
+
+## Documentation
+
+The book is `docs/`, built with Zensical (`docs/documentation.md`). It includes the plugins in
+`examples/plugins/`. Keep it up to date when the `ppm` API changes.
 
 ## Remembering the directory
 
