@@ -30,7 +30,7 @@ use crate::zoxide::{self, Dir};
 pub const HERDR_MODULE: (&str, &str) = ("herdr.luau", include_str!("../lua/herdr.luau"));
 
 /// The built-in scripts, in load order.
-pub const DEFAULTS: [(&str, &str); 8] = [
+pub const DEFAULTS: [(&str, &str); 9] = [
     ("lib.luau", include_str!("../lua/lib.luau")),
     ("actions.luau", include_str!("../lua/actions.luau")),
     ("dirs.luau", include_str!("../lua/dirs.luau")),
@@ -38,6 +38,7 @@ pub const DEFAULTS: [(&str, &str); 8] = [
     ("prs.luau", include_str!("../lua/prs.luau")),
     ("sessions.luau", include_str!("../lua/sessions.luau")),
     ("jobs.luau", include_str!("../lua/jobs.luau")),
+    ("jira.luau", include_str!("../lua/jira.luau")),
     ("keys.luau", include_str!("../lua/keys.luau")),
 ];
 /// The absolute form of `dir`, if it has every built-in script.
@@ -753,9 +754,12 @@ impl Script {
         api.set(
             "setup",
             lua.create_function(move |_, spec: Table| {
-                check_fields(&spec, &["repos_root", "orgs", "projects"])?;
+                check_fields(&spec, &["repos_root", "orgs", "projects", "jira_db"])?;
                 if let Some(root) = spec.get::<Option<String>>("repos_root")? {
                     target.set("repos_root", root)?;
+                }
+                if let Some(path) = spec.get::<Option<String>>("jira_db")? {
+                    target.set("jira_db", path)?;
                 }
                 if let Some(orgs) = spec.get::<Option<Vec<String>>>("orgs")? {
                     target.set("orgs", orgs)?;
@@ -1423,7 +1427,10 @@ pub mod tests {
     #[test]
     fn built_ins_register_views_and_menus() {
         let script = script();
-        assert_eq!(script.views(), ["dirs", "repos", "prs", "sessions", "jobs"]);
+        assert_eq!(
+            script.views(),
+            ["dirs", "repos", "prs", "sessions", "jobs", "jira"]
+        );
         // `git pull` is hidden outside a repository.
         assert_eq!(keys(&script, "dir", &item(&script, &[])), "wgcxfsa");
         assert_eq!(keys(&script, "branch", &item(&script, &[])), "scl");
@@ -1646,7 +1653,7 @@ pub mod tests {
         assert_eq!(
             script.views(),
             [
-                "dirs", "repos", "prs", "sessions", "jobs", "first", "second"
+                "dirs", "repos", "prs", "sessions", "jobs", "jira", "first", "second"
             ]
         );
         let order = store.get("user:order").unwrap().unwrap().0;

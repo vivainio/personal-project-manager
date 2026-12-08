@@ -2,6 +2,7 @@
 -- already loaded (`ppm --print-defaults` shows them); put your changes here.
 
 ppm.setup({
+  -- jira_db = "~/jira/zaira.db",  -- defaults to the PPM cache
   -- repos_root = "~/r",          -- clones go to repos_root/<project>/<name>
   -- orgs = { "myorg" },          -- listed in addition to your own repositories
   -- projects = { foo = { "foo-" } },  -- by repository name prefix

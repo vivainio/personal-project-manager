@@ -80,3 +80,10 @@ Helpers shared by the built-in views, written in Luau.
 
 `require("@ppm/herdr")` is the module behind the built-in Herdr entries; see
 [`lua/herdr.luau`](https://github.com/vivainio/personal-project-manager/blob/main/lua/herdr.luau).
+
+`ppm.lib.list_order(view, kind, sorts)` adds a sort menu and pin actions to a view
+whose rows have stable `id` values and use the given action `kind`. Each sort
+option has a one-letter `key`, a `label`, and an optional `value(item)` callback
+that returns the text to sort on. An option without a callback uses the incoming
+order. Send loaded rows to the returned object's `set(items)` function and use
+`ppm.lib.pin_marker(order.pinned(id))` to draw the shared star indicator.

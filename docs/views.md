@@ -1,7 +1,7 @@
 # Views
 
 Every screen has the same layout: tabs, a filterable list on the left, and on the right sections
-about the selected item. Click a tab, press `f1`-`f5`, or `^g` to cycle.
+about the selected item. Click a tab, press `f1`-`f6`, or `^g` to cycle.
 
 | View | List | Sections |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ about the selected item. Click a tab, press `f1`-`f5`, or `^g` to cycle.
 | `prs` | open pull requests you created, in any repository | about, checks, description |
 | `sessions` | Claude Code and Codex sessions, latest first | session, prompts, last reply |
 | `jobs` | git pulls started from ppm | output |
+| `jira` | issues in the local zaira snapshot, recently updated first | status, assignee, description |
 
 `repos` and `prs` use `gh`; this takes over the browsing parts of the Python
 [personal-project-manager](https://github.com/vivainio/personal-project-manager).
@@ -20,6 +21,21 @@ about the selected item. Click a tab, press `f1`-`f5`, or `^g` to cycle.
 * Clones are found by their `origin` remote, up to three levels below `repos_root`, so there is
   nothing to register. `repos_root`, `orgs` and `projects` are set with `ppm.setup`.
 * The repository list is cached and refreshed when older than a day, or with `^r`.
+
+## Jira
+
+Press `f6` or run `ppm --view jira` to browse the local zaira snapshot. Type to filter by
+issue key, summary, status or assignee. Press `enter` to read the description full-screen
+or `^y` to copy the issue URL. Use `^s` to sort by last updated, project or state.
+Use `^t` to pin or unpin the selected issue. Matching pins stay at the top in pin
+order. PPM remembers the sort and pins across launches.
+
+PPM reads `zaira.db` under `${XDG_CACHE_HOME:-$HOME/.cache}/ppm` on Linux and
+`%LOCALAPPDATA%/ppm` on Windows. Set `ppm.setup({ jira_db = "~/jira/zaira.db" })`
+to use a different snapshot.
+
+Press `^r` to fetch your open assigned issues from Jira and reload the snapshot.
+Opening the tab reads the cached snapshot. Use `^r` to populate it the first time.
 
 ## AI sessions
 
@@ -42,6 +58,6 @@ a file (also for changed files) are the actions with `on = "file"`.
 
 ## Pins
 
-`^t` pins or unpins the selected directory. Pins stay at the top of the list in the order you added
-them. Before you have typed anything, `1`-`9` opens that pin's action menu, so `1` `w` goes to its
-workspace. While filtering, matching pins still come first. Unpin and pin again to move one to the end.
+`^t` pins or unpins the selected item in the directory and Jira views. A star marks
+each pin. Matching pins stay at the top in the order you added them. Unpin and pin
+again to move one to the end.

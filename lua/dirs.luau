@@ -7,37 +7,40 @@ local view: View
 local added: { [string]: boolean } = {} -- directories asked for that nothing else knows about
 type Branch = { current: boolean, name: string, committed: number?, track: string, subject: string }
 local branches: { [string]: { Branch } } = {} -- by directory, once loaded
-local pin_numbers: { [string]: number } = {}
+local pinned_dirs: { [string]: boolean } = {}
 
--- Pins first, then Git roots, then other directories. Within each group,
--- zoxide entries keep their order and unseen clones follow them.
-local function items(): { DirItem }
-  local list: { DirItem } = {}
-  local other: { DirItem } = {}
-  local seen: { [string]: boolean } = {}
-  local function add(path: string, pinned: boolean?): boolean
-    if not seen[path] and ppm.is_dir(path) then
-      seen[path] = true
-      local is_repo_root = ppm.exists(path .. "/.git")
-      table.insert(if pinned or is_repo_root then list else other, {
-        root = if is_repo_root then path else lib.root(path),
-        id = path,
-        kind = "dir",
-        dir = path,
-        name = lib.basename(path),
-        path = lib.tilde(path),
-        is_repo_root = is_repo_root,
-      })
-      return true
-    end
-    return false
+local discovered: { DirItem } = {}
+local by_path: { [string]: DirItem } = {}
+
+local function directory(path: string): DirItem?
+  local item = by_path[path]
+  if not item and ppm.is_dir(path) then
+    local is_repo_root = ppm.exists(path .. "/.git")
+    item = {
+      root = if is_repo_root then path else lib.root(path),
+      id = path,
+      kind = "dir",
+      dir = path,
+      name = lib.basename(path),
+      path = lib.tilde(path),
+      is_repo_root = is_repo_root,
+    }
+    by_path[path] = item
   end
-  pin_numbers = {}
-  local number = 0
-  for _, path in ppm.pins() do
-    if add(path, true) then
-      number += 1
-      pin_numbers[path] = number
+  return item
+end
+
+local function discover()
+  by_path, discovered = {}, {}
+  local repos: { DirItem } = {}
+  local other: { DirItem } = {}
+  local function add(path: string)
+    if by_path[path] then
+      return
+    end
+    local item = directory(path)
+    if item then
+      table.insert(if item.is_repo_root then repos else other, item)
     end
   end
   for _, entry in ppm.dirs() do
@@ -49,8 +52,27 @@ local function items(): { DirItem }
   for path in added do
     add(path)
   end
+  discovered = repos
   for _, item in other do
-    table.insert(list, item)
+    table.insert(discovered, item)
+  end
+end
+
+-- Reorder the discovered rows when pins change, without scanning repositories again.
+local function items(pins: { string }): { DirItem }
+  local list: { DirItem } = {}
+  pinned_dirs = {}
+  for _, path in pins do
+    local item = directory(path)
+    if item then
+      pinned_dirs[path] = true
+      table.insert(list, item)
+    end
+  end
+  for _, item in discovered do
+    if not pinned_dirs[item.dir] then
+      table.insert(list, item)
+    end
   end
   return list
 end
@@ -92,12 +114,7 @@ local function load_branches(dir: string, root: string, urgent: boolean?)
 end
 
 local function row(item: DirItem): { Cell }
-  local cell: { Span } = {}
-  if next(pin_numbers) ~= nil then
-    local n = pin_numbers[item.dir]
-    local mark = if not n then "  " elseif n <= 9 then n .. " " else "* "
-    table.insert(cell, { text = mark, fg = "magenta", bold = true })
-  end
+  local cell: { Span } = { lib.pin_marker(pinned_dirs[item.dir]) }
   if item.is_repo_root then
     table.insert(cell, { text = item.name, bold = true })
     table.insert(cell, { text = "  " })
@@ -204,7 +221,8 @@ local function reload(_: View, ctx: any)
       end
     end
   end
-  view:set(items())
+  discover()
+  view:set(items(ppm.pins()))
   load_statuses()
   herdr.refresh_workspaces()
 end
@@ -212,7 +230,8 @@ end
 view = ppm.view("dirs", {
   split = 40,
   load = function(self: View)
-    self:set(items())
+    discover()
+    self:set(items(ppm.pins()))
     load_statuses()
     herdr.refresh_workspaces()
   end,
@@ -243,7 +262,8 @@ end
 -- Switch to `dir` in this view, from anywhere.
 function lib.open_dir(dir)
   added[dir] = true
-  view:set(items())
+  discover()
+  view:set(items(ppm.pins()))
   ppm.select("dirs", dir)
   ppm.show("dirs")
   lib.status(dir, { urgent = true }, refresh(dir))
@@ -254,25 +274,10 @@ function lib.toggle_pin(ctx)
     return
   end
   ppm.toggle_pin(ctx.dir)
-  local pinned = table.find(ppm.pins(), ctx.dir) ~= nil
-  view:set(items())
-  ppm.message((if pinned then "pinned " else "unpinned ") .. lib.tilde(ctx.dir))
-end
-
--- Open the action menu of pin `n`, but only before anything is typed.
-function lib.pin_menu(n)
-  return function()
-    if ppm.filter() == "" then
-      for path, number in pin_numbers do
-        if number == n then
-          ppm.select("dirs", path)
-          ppm.command("actions")
-          return true
-        end
-      end
-    end
-    return "pass"
-  end
+  local pins = ppm.pins()
+  local pinned = table.find(pins, ctx.dir) ~= nil
+  view:set(items(pins))
+  lib.pin_message(pinned, lib.tilde(ctx.dir))
 end
 
 -- Key bindings of the sections -------------------------------------------------

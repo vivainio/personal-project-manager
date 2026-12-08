@@ -293,6 +293,103 @@ function lib.copy(...)
   end
 end
 
+function lib.pin_marker(pinned: boolean?): Span
+  return { text = if pinned then "* " else "", fg = "magenta", bold = true }
+end
+
+function lib.pin_message(pinned: boolean, label: string)
+  ppm.message((if pinned then "pinned " else "unpinned ") .. label)
+end
+
+-- Sort a view's rows and keep its pinned IDs at the top, in pin order.
+function lib.list_order(view: View, kind: string, sorts: { ListSort }): ListOrder
+  local base = "view:" .. view.name
+  local stored = ppm.get(base .. ":pins")
+  local pins: { string } = if stored then ppm.json(stored) else {}
+  local sort_key = ppm.get(base .. ":sort")
+  local items: { any } = {}
+
+  local function render()
+    local ranks = {}
+    for rank, id in pins do
+      ranks[id] = rank
+    end
+    local sort = nil
+    for _, option in sorts do
+      if option.key == sort_key then
+        sort = option.value
+        break
+      end
+    end
+    local rows: { { item: any, index: number, pin: number, value: string } } = {}
+    for index, item in items do
+      table.insert(rows, {
+        item = item,
+        index = index,
+        pin = ranks[item.id] or math.huge,
+        value = if sort then string.lower(sort(item) or "") else "",
+      })
+    end
+    table.sort(rows, function(a, b)
+      if a.pin ~= b.pin then
+        return a.pin < b.pin
+      elseif a.value ~= b.value then
+        return a.value < b.value
+      end
+      return a.index < b.index
+    end)
+    local ordered = {}
+    for index, row in rows do
+      ordered[index] = row.item
+    end
+    view:set(ordered)
+  end
+
+  local entries = {}
+  for _, option in sorts do
+    table.insert(entries, {
+      key = option.key,
+      label = option.label,
+      inline = true,
+      run = function()
+        sort_key = option.key
+        ppm.set(base .. ":sort", sort_key)
+        render()
+        ppm.flash("Sorted by " .. option.label)
+      end,
+    })
+  end
+  ppm.action({ on = kind, key = "s", label = "sort by", actions = entries })
+  ppm.bind(view.name, "ctrl-s", "entry:s", { button = "sort by" })
+  local function toggle_pin(item)
+    if not item then
+      return
+    end
+    local index = table.find(pins, item.id)
+    if index then
+      table.remove(pins, index)
+    else
+      table.insert(pins, item.id)
+    end
+    ppm.set(base .. ":pins", ppm.to_json(pins))
+    render()
+    lib.pin_message(index == nil, item.key or item.id)
+  end
+
+  ppm.action({ on = kind, key = "p", label = "pin or unpin", inline = true, run = toggle_pin })
+  ppm.bind(view.name, "ctrl-t", toggle_pin, { button = "pin", help = "^t pin" })
+
+  return {
+    set = function(next_items)
+      items = next_items
+      render()
+    end,
+    pinned = function(id)
+      return table.find(pins, id) ~= nil
+    end,
+  }
+end
+
 -- Files ---------------------------------------------------------------------------
 
 -- Fuzzy-find a file below the selected directory. In a repository, ignored

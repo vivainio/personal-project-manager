@@ -39,8 +39,8 @@ const USAGE: &str =
        ppm --set-lua-dir PATH | --unset-lua-dir
 
 Browse zoxide directories and their git state (view `dirs`), your GitHub
-repositories (`repos`), pull requests (`prs`) and old Claude Code and Codex
-sessions (`sessions`); Ctrl-G switches. Ctrl-A opens
+repositories (`repos`), pull requests (`prs`), old Claude Code and Codex
+sessions (`sessions`), and Jira snapshots (`jira`). Ctrl-G switches. Ctrl-A opens
 the action menu. Views, actions and keys are scripted in
 ~/.config/ppm/init.luau (--init-config writes a starter file) and
 plugins/*.luau beside it. The directory

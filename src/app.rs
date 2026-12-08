@@ -1614,21 +1614,19 @@ mod tests {
         assert_eq!(app.message.as_deref(), Some("switched to other"));
         assert!(row_texts(&app, 1).iter().any(|b| b.starts_with("* other")));
 
-        // Pinning moves a directory to the top, and its number opens the menu.
+        // Pinning moves a directory to the top and marks it with a star.
         app.input("esc");
         app.input("down");
         app.input("ctrl-t");
         assert_eq!(db.pins().unwrap(), std::slice::from_ref(&plain));
         assert_eq!(Path::new(selected(&app)), plain);
-        app.input("up");
-        app.input("1");
-        assert!(app.menu.as_ref().unwrap().title().ends_with("plain"));
-        app.input("esc");
-        // Once something is typed, digits filter.
-        app.input("p");
+        let row = view::text(&app.view().unwrap().list.rows[0].cells);
+        assert!(row.starts_with("* "), "{row}");
+
+        // Digits filter even when there are pins and the filter is empty.
         app.input("1");
         assert!(app.menu.is_none());
-        assert_eq!(app.view().unwrap().list.filter, "p1");
+        assert_eq!(app.view().unwrap().list.filter, "1");
 
         // Enter on a directory opens its files rather than moving to the branches.
         app.input("esc");

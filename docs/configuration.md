@@ -21,6 +21,7 @@ existing file. Restart ppm after editing.
 
 ```luau
 ppm.setup({
+  jira_db = "~/jira/zaira.db",         -- optional zaira snapshot override
   repos_root = "~/r",                  -- clones go to repos_root/<project>/<name>
   orgs = { "myorg" },                  -- listed in addition to your own repositories
   projects = { foo = { "foo-" } },     -- by repository name prefix

@@ -1,7 +1,7 @@
 -- Key bindings: ppm.bind(mode or modes, key, command | function | "entry:<key>" | false, options)
 --
 -- Modes, narrowest first:
---   "<view>"            the list of a view: dirs, repos, prs, sessions, jobs
+--   "<view>"            the list of a view: dirs, repos, prs, sessions, jobs, jira
 --   "<view>.<section>"  a section of its detail pane, e.g. dirs.branches
 --   "list", "sections"  every list, every section
 --   "global"            both of the above
@@ -24,6 +24,7 @@ bind("global", "f2", "view:repos")
 bind("global", "f3", "view:prs")
 bind("global", "f4", "view:sessions")
 bind("global", "f5", "view:jobs")
+bind("global", "f6", "view:jira")
 
 -- Lists: other characters type into the filter. --------------------------------
 bind("list", "ctrl-a", "actions", { button = "actions" })
@@ -39,9 +40,6 @@ bind("list", "ctrl-u", "clear_filter")
 bind("dirs", "ctrl-t", lib.toggle_pin, { button = "pin", help = "^t pin" })
 bind("dirs", "ctrl-y", lib.copy("dir"), { button = "copy" })
 bind("dirs", "doubleclick", "actions")
-for n = 1, 9 do
-  bind("dirs", tostring(n), lib.pin_menu(n), n == 1 and { help = "1-9 pin menu" } or nil)
-end
 
 bind("repos", "tab", lib.show_pulls, { button = "PRs", help = "enter/tab PRs" })
 bind("repos", "ctrl-f", lib.toggle_forks, { button = "forks", help = "^f forks" })
@@ -56,6 +54,10 @@ bind("prs", "doubleclick", "actions")
 bind("sessions", "ctrl-r", "reload", { button = "refresh" })
 bind("sessions", "ctrl-y", lib.copy("id"), { button = "copy id" })
 bind("sessions", "doubleclick", "actions")
+
+bind("jira", "ctrl-r", "reload", { button = "refresh" })
+bind("jira", "ctrl-y", lib.copy("url"), { button = "copy URL" })
+bind("jira", "doubleclick", "open")
 
 bind("list", "ctrl-r", "reload")
 bind("list", "ctrl-o", "cd", { button = "cd" })

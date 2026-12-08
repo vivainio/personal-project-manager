@@ -183,9 +183,12 @@ export type View = {
   refresh: (self: View, id: string?) -> (),
 }
 
-export type Settings = { repos_root: string, orgs: { string }, projects: { [string]: { string } } }
+export type Settings = { jira_db: string?, repos_root: string, orgs: { string }, projects: { [string]: { string } } }
 
 -- `ppm.lib`. The comment on each group names the file that defines it.
+export type ListSort = { key: string, label: string, value: ((item: any) -> string?)? }
+export type ListOrder = { set: (items: { any }) -> (), pinned: (id: string) -> boolean }
+
 export type Lib = {
   -- lib.luau
   tilde: (path: string) -> string,
@@ -208,12 +211,14 @@ export type Lib = {
   oneline: (text: string) -> string,
   fetch_json: (argv: { string }, options: SpawnOptions, done: (FetchState) -> ()) -> (),
   copy: (...string) -> (ctx: any) -> (),
+  pin_marker: (pinned: boolean?) -> Span,
+  pin_message: (pinned: boolean, label: string) -> (),
+  list_order: (view: View, kind: string, sorts: { ListSort }) -> ListOrder,
   find_file: (ctx: { dir: string? }?) -> (),
   -- dirs.luau
   open_dir: (dir: string) -> (),
   repo_changed: (root: string) -> (),
   toggle_pin: (ctx: { dir: string? }?) -> (),
-  pin_menu: (n: number) -> () -> (boolean | string),
   show_log: (ctx: BranchContext?) -> (),
   show_diff: (ctx: FileContext?) -> (),
   switch_here: (ctx: BranchContext?) -> (),
@@ -235,7 +240,7 @@ declare ppm: {
   -- The running ppm program.
   exe: string,
 
-  setup: (spec: { repos_root: string?, orgs: { string }?, projects: { [string]: { string } }? }) -> (),
+  setup: (spec: { jira_db: string?, repos_root: string?, orgs: { string }?, projects: { [string]: { string } }? }) -> (),
   action: (spec: ActionSpec) -> (),
   provider: (on: string, entries: (ctx: any) -> { ActionSpec }) -> (),
   remove: (on: string, keys: string) -> (),

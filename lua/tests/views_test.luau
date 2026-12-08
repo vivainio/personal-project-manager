@@ -51,3 +51,95 @@ ppm.test("git pull reads the repository again", function()
   job.done(true, "Already up to date.", "")
   eq(reloaded, { "/demo" })
 end)
+
+ppm.test("jira reads the configured snapshot and keeps rows after a failed refresh", function()
+  local fake = support.fake()
+  ppm.setup({ jira_db = "/snapshots/team.db" })
+  local view = ppm.views.jira :: any
+  view:load()
+  local job = fake.spawned[1]
+  assert(job.line:find("zaira db query --format json --db /snapshots/team.db", 1, true))
+  fake.finish(job.line, true, [[
+    [{"id":"DEMO-1","key":"DEMO-1","summary":"Fix it","status":"Open",
+      "assignee":null,"url":"https://jira.example/browse/DEMO-1","description":null}]
+  ]])
+  local issue = view.items[1]
+  eq(view.filter(issue), "DEMO-1  Fix it Open ")
+  eq(view.detail(issue)[2].lines, { "No description" })
+  view:reload()
+  local sync = fake.spawned[1].line
+  assert(sync:find("zaira db sync --db /snapshots/team.db --name my-open-issues", 1, true))
+  view:reload()
+  eq(#fake.spawned, 1)
+  fake.finish(sync, false)
+  eq(#fake.spawned, 0)
+  eq(view.title, "jira (failed)")
+  eq(view.items[1].id, "DEMO-1")
+end)
+
+ppm.test("jira sorts stably and keeps pins above the selected sort", function()
+  local fake = support.fake()
+  local view = ppm.views.jira :: any
+  local snapshot = [[
+    [{"id":"Z-1","kind":"jira-issue","key":"Z-1","project":"Z","status":"Open"},
+     {"id":"A-1","kind":"jira-issue","key":"A-1","project":"A","status":"Done"},
+     {"id":"A-2","kind":"jira-issue","key":"A-2","project":"A","status":"Open"}]
+  ]]
+  local function ids(): { string }
+    return { view.items[1].id, view.items[2].id, view.items[3].id }
+  end
+
+  view:load()
+  fake.finish(fake.spawned[1].line, true, snapshot)
+  eq(ids(), { "Z-1", "A-1", "A-2" })
+  ppm.run_entry("jira-issue", "sp", view.items[1])
+  eq(ids(), { "A-1", "A-2", "Z-1" })
+  ppm.run_entry("jira-issue", "p", view.items[2])
+  ppm.run_entry("jira-issue", "ss", view.items[1])
+  eq(ids(), { "A-2", "A-1", "Z-1" })
+  eq(ppm.get("view:jira:sort"), "s")
+  eq(ppm.json(ppm.get("view:jira:pins") or "[]"), { "A-2" })
+
+  view:reload()
+  local sync = fake.spawned[1].line
+  assert(sync:find("zaira db sync", 1, true))
+  fake.finish(sync, true)
+  assert(fake.spawned[1].line:find("zaira db query", 1, true))
+  fake.finish(fake.spawned[1].line, true, snapshot)
+  eq(ids(), { "A-2", "A-1", "Z-1" })
+  ppm.run_entry("jira-issue", "p", view.items[1])
+  eq(ids(), { "A-1", "Z-1", "A-2" })
+end)
+
+ppm.test("directory pin toggles reuse discovered rows", function()
+  support.fake()
+  local scans = 0
+  local probes = 0
+  local api = ppm :: any
+  api.find_repos = function()
+    scans += 1
+    return { "/repo" }
+  end
+  api.dirs = function()
+    return { { path = "/work", score = 1 } }
+  end
+  api.is_dir = function()
+    probes += 1
+    return true
+  end
+  api.exists = function(path: string)
+    probes += 1
+    return path == "/repo/.git"
+  end
+  local view = ppm.views.dirs :: any
+  view:load()
+  local initial_probes = probes
+  local work = view.items[2]
+  eq(work.dir, "/work")
+  ppm.lib.toggle_pin(work)
+  eq(view.items[1].dir, "/work")
+  ppm.lib.toggle_pin(work)
+  eq(view.items[1].dir, "/repo")
+  eq(scans, 1)
+  eq(probes, initial_probes)
+end)

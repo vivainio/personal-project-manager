@@ -51,4 +51,4 @@ In lists, unbound characters type into the filter. In sections they are hotkeys.
 | `pause` | wait for ++enter++ afterwards |
 | `quit` | leave ppm on success |
 
-++f1++ to ++f5++ switch to the built-in views, so ++f6++ onwards are free for yours.
+++f1++ to ++f6++ switch to the built-in views, so ++f7++ onwards are free for yours.
