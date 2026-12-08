@@ -15,6 +15,8 @@ about the selected item. Click a tab, press `f1`-`f6`, or `^g` to cycle.
 `repos` and `prs` use `gh`; this takes over the browsing parts of the Python
 [personal-project-manager](https://github.com/vivainio/personal-project-manager).
 
+* In `dirs`, select a directory inside a Git worktree and press `space`, then `o`.
+  GitHub CLI looks up the current branch's pull request and opens it in your browser.
 * In `repos`, `enter` or `tab` loads the open pull requests, and again moves into them. `space`
   offers to show the local clone in `dirs`, or to clone. `^f` shows forks.
 * In `repos` and `prs`, type `@name` to narrow to a project.

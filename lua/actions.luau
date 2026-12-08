@@ -75,6 +75,18 @@ ppm.action({
 
 ppm.action({
   on = "dir",
+  key = "o",
+  label = "open current branch's pull request in browser",
+  when = function(ctx: DirContext)
+    return ctx.root ~= nil
+  end,
+  run = function()
+    return ppm.run({ "gh", "pr", "view", "--web" })
+  end,
+})
+
+ppm.action({
+  on = "dir",
   key = "f",
   label = "open file manager",
   run = function(ctx: DirContext)
