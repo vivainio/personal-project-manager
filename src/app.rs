@@ -199,12 +199,28 @@ impl Listing {
         self.rows.get(index)
     }
 
-    /// Match again and go to the first row. Matches keep the view's order.
+    /// Put exact matches first, then select the first row.
     fn apply_filter(&mut self, fuzzy: &Fuzzy) {
         let pattern = fuzzy::pattern(&self.filter);
         self.matches = (0..self.rows.len())
             .filter(|&i| fuzzy.find(&pattern, &self.rows[i].filter).is_some())
             .collect();
+        if !self.filter.is_empty() {
+            self.matches.sort_by_key(|&i| {
+                let row = &self.rows[i];
+                if row.filter == self.filter || row.id == self.filter {
+                    0
+                } else if row
+                    .filter
+                    .rsplit_once('/')
+                    .is_some_and(|(_, name)| name == self.filter)
+                {
+                    1
+                } else {
+                    2
+                }
+            });
+        }
         self.state = TableState::default().with_selected((!self.matches.is_empty()).then_some(0));
     }
 
@@ -1353,6 +1369,25 @@ mod tests {
 
     fn selected(app: &App) -> &str {
         &app.view().unwrap().list.selected().unwrap().id
+    }
+
+    #[test]
+    fn typing_a_directory_name_focuses_the_exact_match() {
+        let mut app = app(r#"
+            ppm.view("test_dirs", {
+              load = function(view)
+                view:set({ { id = "~/r/ta-ate-old" }, { id = "~/r/ta-ate" },
+                           { id = "~/r/ta-ate-next" } })
+              end,
+              row = function(item) return { item.id } end,
+              filter = function(item) return item.id end,
+            })
+        "#);
+        for key in ["t", "a", "-", "a", "t", "e"] {
+            app.input(key);
+        }
+        assert_eq!(selected(&app), "~/r/ta-ate");
+        assert_eq!(app.view().unwrap().list.matches, [1, 0, 2]);
     }
 
     #[test]
