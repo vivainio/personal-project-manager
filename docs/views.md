@@ -20,6 +20,9 @@ about the selected item. Click a tab, press `f1`-`f6`, or `^g` to cycle.
 * In `repos`, `enter` or `tab` loads the open pull requests, and again moves into them. `space`
   offers to show the local clone in `dirs`, or to clone. `^f` shows forks.
 * In `repos` and `prs`, type `@name` to narrow to a project.
+* In `dirs`, press `space`, then `r`, then `a` for all open pull requests in the
+  selected repository or `m` for the ones you authored. Press `F3` to see your open
+  pull requests across repositories.
 * Clones are found by their `origin` remote, up to three levels below `repos_root`, so there is
   nothing to register. `repos_root`, `orgs` and `projects` are set with `ppm.setup`.
 * The repository list is cached and refreshed when older than a day, or with `^r`.

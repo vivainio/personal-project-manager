@@ -39,6 +39,45 @@ ppm.test("a failed load can be retried", function()
   eq(#fake.spawned, 1)
 end)
 
+ppm.test("directory pull requests replace the personal list and ignore stale results", function()
+  local fake = support.fake()
+  local view = ppm.views.prs :: any
+  local api = ppm :: any
+  local shown: { string } = {}
+  api.show = function(name: string, filter: string?)
+    table.insert(shown, name .. ":" .. (filter or "unchanged"))
+  end
+  local cwd: string? = nil
+  local spawn = api.spawn
+  api.spawn = function(argv: { string }, done: (boolean, string, string) -> (), options: SpawnOptions)
+    cwd = options.cwd
+    spawn(argv, done)
+  end
+  ppm.lib.scan = function(done: () -> ())
+    done()
+  end
+  view:load()
+  local ctx = { dir = "/checkout/subdir", root = "/checkout" }
+  ppm.run_entry("dir", "ra", ctx)
+  eq(cwd, "/checkout")
+  eq(shown, { "prs:" })
+  fake.finish("gh search prs --author @me --state open --sort updated --limit 200 --json number,title,author,createdAt,url,isDraft,repository",
+    false)
+  eq(view.title, "prs · /checkout · all (fetching…)")
+  fake.finish("gh pr list --state open --limit 200 --json number,title,author,createdAt,url,isDraft", true,
+    '[{"number":42,"title":"Fix it","url":"https://github.com/me/demo/pull/42","createdAt":"2025-01-01T00:00:00Z"}]')
+  eq(view.items[1].repo, "me/demo")
+  eq(view.items[1].dir, "/checkout")
+  ppm.run_entry("dir", "rm", ctx)
+  eq(cwd, "/checkout")
+  eq(#view.items, 0)
+  fake.finish("gh pr list --state open --limit 200 --json number,title,author,createdAt,url,isDraft --author @me", true, "[]")
+  eq(view.title, "prs · /checkout · mine")
+  ppm.lib.open_my_prs()
+  eq(shown, { "prs:", "prs:", "prs:" })
+  eq(#view.items, 0)
+end)
+
 ppm.test("git pull reads the repository again", function()
   local fake = support.fake()
   local reloaded: { string } = {}

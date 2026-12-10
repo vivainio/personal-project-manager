@@ -225,6 +225,9 @@ export type Lib = {
   -- repos.luau
   toggle_forks: () -> (),
   show_pulls: (ctx: { repo: string? }?) -> (),
+  -- prs.luau
+  open_repo_prs: (ctx: DirContext, only_mine: boolean) -> (),
+  open_my_prs: () -> (),
   -- sessions.luau
   show_sessions: (dir: string) -> (),
   -- jobs.luau

@@ -87,6 +87,33 @@ ppm.action({
 
 ppm.action({
   on = "dir",
+  key = "r",
+  label = "show open pull requests",
+  when = function(ctx: DirContext)
+    return ctx.root ~= nil
+  end,
+  actions = {
+    {
+      key = "a",
+      label = "all",
+      inline = true,
+      run = function(ctx: DirContext)
+        ppm.lib.open_repo_prs(ctx, false)
+      end,
+    },
+    {
+      key = "m",
+      label = "mine",
+      inline = true,
+      run = function(ctx: DirContext)
+        ppm.lib.open_repo_prs(ctx, true)
+      end,
+    },
+  },
+})
+
+ppm.action({
+  on = "dir",
   key = "f",
   label = "open file manager",
   run = function(ctx: DirContext)

@@ -9,23 +9,36 @@ local prs: { GhPr } = {}
 local fetching = false
 local problem: string? = nil
 local details: { [string]: FetchState } = {} -- by url
+local root: string? = nil
+local mine = false
+local request = 0
 
 local function items(): { PrItem }
   local list: { PrItem } = {}
   for _, pr in prs do
-    table.insert(list, lib.repo_fields({
+    -- gh pr list leaves out repository, which gh search prs includes.
+    local repo = if pr.repository then pr.repository.nameWithOwner else pr.url:match("^https?://[^/]+/([^/]+/[^/]+)/pull/")
+    if not repo then
+      continue
+    end
+    local item: PrItem = lib.repo_fields({
       id = pr.url,
       kind = "pr",
       url = pr.url,
       number = pr.number,
       info = pr,
-    }, (pr.repository :: { nameWithOwner: string }).nameWithOwner))
+    }, repo)
+    if root then
+      item.dir, item.cwd, item.cloned = root, root, true
+    end
+    table.insert(list, item)
   end
   return list
 end
 
 local function update()
-  view.title = if fetching then "prs (fetching…)" elseif problem then "prs (failed)" else "prs"
+  local title = if root then "prs · " .. lib.tilde(root) .. (if mine then " · mine" else " · all") else "prs"
+  view.title = title .. (if fetching then " (fetching…)" elseif problem then " (failed)" else "")
   view:set(items())
 end
 
@@ -35,9 +48,20 @@ local function fetch()
   end
   fetching, problem, details = true, nil, {}
   update()
-  local argv = { "gh", "search", "prs", "--author", "@me", "--state", "open", "--sort", "updated", "--limit", "200",
-    "--json", "number,title,repository,author,createdAt,url,isDraft" }
+  local fields = "number,title,author,createdAt,url,isDraft"
+  local argv = if root then { "gh", "pr", "list", "--state", "open", "--limit", "200", "--json", fields }
+    else { "gh", "search", "prs", "--author", "@me", "--state", "open", "--sort", "updated", "--limit", "200",
+      "--json", fields .. ",repository" }
+  if root and mine then
+    table.insert(argv, "--author")
+    table.insert(argv, "@me")
+  end
+  request += 1
+  local current = request
   ppm.spawn(argv, function(ok, out, err)
+    if current ~= request then
+      return
+    end
     fetching = false
     if ok then
       prs = ppm.json(out)
@@ -47,7 +71,30 @@ local function fetch()
       ppm.message(message)
     end
     update()
-  end, { urgent = true })
+  end, { urgent = true, cwd = root })
+end
+
+local function show(dir: string?, only_mine: boolean)
+  if dir ~= root or only_mine ~= mine then
+    root, mine, prs, fetching = dir, only_mine, {}, false
+    fetch()
+    ppm.show("prs", "")
+  else
+    if dir then
+      fetch()
+    end
+    ppm.show("prs", if dir then "" else nil)
+  end
+end
+
+function lib.open_repo_prs(ctx, only_mine)
+  if ctx.root then
+    show(ctx.root, only_mine)
+  end
+end
+
+function lib.open_my_prs()
+  show(nil, false)
 end
 
 local function row(item: PrItem): { Cell }
